@@ -95,6 +95,14 @@ impl IntoResponse for AppError {
 
         if matches!(self, Self::Database(_) | Self::Io(_) | Self::Internal(_)) {
             tracing::error!(error = ?self, "Request failed because of an internal error");
+        } else if status.is_client_error() {
+            // The public message is a fixed string that holds nothing from the request, and it is the only record of
+            // why a request was refused.
+            tracing::info!(
+                event = "request.rejected",
+                status = status.as_u16(),
+                reason = self.public_message(),
+            );
         }
 
         let mut response =
