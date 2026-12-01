@@ -1,0 +1,39 @@
+<button class="button-secondary table-action" type="button" popovertarget="{{ popover_id }}">
+    Reopen as regression…
+</button>
+<div
+    class="confirmation-popover modal-overlay"
+    id="{{ popover_id }}"
+    role="dialog"
+    aria-labelledby="{{ popover_id }}-title"
+    popover
+>
+    <form method="post" action="/issues/{{ issue.id }}/regressions">
+        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+        <input type="hidden" name="report_id" value="{{ report_id }}">
+        <h3 id="{{ popover_id }}-title">Reopen issue #{{ issue.github_number }} as a regression?</h3>
+        <ul>
+            <li>GitHub issue #{{ issue.github_number }} is reopened, with the comment below.</li>
+            <li>Fixed in {{ regression.fixed_in }} is cleared, since the fix didn't hold.</li>
+            <li>This report is linked to the issue and confirmed.</li>
+        </ul>
+        <label>
+            Comment
+            <textarea name="comment" rows="4" maxlength="65536">{{ regression.comment }}</textarea>
+        </label>
+        <p class="form-note">
+            Review this public GitHub comment before posting it. Leave it empty to reopen without a comment.
+        </p>
+        <div class="popover-actions">
+            <button
+                class="button-secondary"
+                type="button"
+                popovertarget="{{ popover_id }}"
+                popovertargetaction="hide"
+            >
+                Cancel
+            </button>
+            <button type="submit">Reopen issue</button>
+        </div>
+    </form>
+</div>

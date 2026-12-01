@@ -488,11 +488,17 @@
                                     <span class="quiet">GitHub link needs attention</span>
                                 {% endif %}
                             </div>
-                            <form method="post" action="/reports/{{ report.id }}/issue">
-                                <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
-                                <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
-                                <button class="button-secondary" type="submit">Add to issue</button>
-                            </form>
+                            {% if let Some(regression) = issue.regression %}
+                                {% let popover_id = "reopen-regression-{}"|format(issue.id) %}
+                                {% let report_id = report.id %}
+                                {% include "issues/_reopen_regression.html" %}
+                            {% else if !issue.possible_regression %}
+                                <form method="post" action="/reports/{{ report.id }}/issue">
+                                    <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                    <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
+                                    <button class="button-secondary" type="submit">Add to issue</button>
+                                </form>
+                            {% endif %}
                         </div>
                     {% endfor %}
                 </div>

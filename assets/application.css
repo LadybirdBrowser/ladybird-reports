@@ -1446,6 +1446,11 @@ button:active,
     width: 6rem;
 }
 
+/* A possible regression reopens its issue, with a longer button than linking a report. */
+.issue-regression-table th:nth-child(3) {
+    width: 12rem;
+}
+
 .issue-report-table .report-table-action {
     text-align: right;
 }
@@ -1621,7 +1626,9 @@ tbody tr:hover {
     z-index: 1;
 }
 
-.clickable-report-row form {
+.clickable-report-row form,
+.clickable-report-row button[popovertarget] {
+    /* Above the row link, so they can be used. */
     position: relative;
     z-index: 1;
 }
@@ -2008,6 +2015,8 @@ tbody tr:hover {
     margin: 0;
     padding: 1.25rem;
     transform: translate(-50%, -50%);
+    /* Not the alignment of where it is placed, such as a table's action cell. */
+    text-align: start;
 }
 
 .modal-overlay::backdrop {
