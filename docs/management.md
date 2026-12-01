@@ -40,6 +40,14 @@ A report that is linked to an issue is confirmed while the issue is open and res
 reopening an issue, on GitHub or here, moves its reports along, and the audit log records those changes without an
 actor. Resolved reports are not in the default list; `state:resolved` finds them.
 
+A resolved issue takes no reports automatically, unless its **Fixed in** box names the first release with the fix, from
+the releases listed in Settings. Every release published after it is taken to have the fix too. Saving a release links
+the crash reports in triage with the issue's signature that come from releases published before it, which resolves them.
+Later reports from those releases are linked as they arrive. Reports from the named release or later, which may be
+regressions, stay in triage. Reports from versions that aren't listed are never linked this way, until their release is
+added. Clearing the box links nothing. An open issue with the same signature takes its reports instead, and a report
+whose signature more than one issue has stays in triage.
+
 Report actions can confirm a report, return an unlinked report to triage, or reject a report with a confirmation dialog.
 The dialog takes an optional reason of up to 500 characters, which the audit log records with the rejection and the
 report’s activity list shows in full. Rejected reports remain available through `state:rejected`; retention still
@@ -140,7 +148,10 @@ Recognized field definitions control labels, value types, and display order. Dra
 order is saved immediately. Unknown fields remain available in reports until a definition is added.
 
 **Releases** lists the Ladybird releases and when each was published, in UTC. Add a release when it is published, with
-its version exactly as the release's reports send it. A release's time can be changed, and a release can be removed.
+its version exactly as the release's reports send it. A release's time can be changed, and a release can be removed
+unless an issue's **Fixed in** names it. A rejected or merged issue doesn't count, and removing the release clears its
+**Fixed in**. Adding a release, or changing its time, links its reports in triage that this places before an issue's
+fix. Changing the time of a release that **Fixed in** names links the issue's reports as saving **Fixed in** does.
 
 ## Audit log
 

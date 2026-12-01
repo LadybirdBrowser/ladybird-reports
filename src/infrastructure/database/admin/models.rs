@@ -227,6 +227,7 @@ pub struct IssueRecord {
     pub description: String,
     pub resolved_at: Option<DateTime<Utc>>,
     pub merged_into: Option<IssueId>,
+    pub fixed_in_version: Option<String>,
     pub github_number: i64,
     pub github_repository: String,
     pub github_issue_id: Option<i64>,
@@ -263,4 +264,9 @@ pub struct ConfigurationRecord {
 pub struct Release {
     pub version: String,
     pub published_at: DateTime<Utc>,
+    /// How many issues' Fixed in names it, which keeps it from being removed, and the one of them with the lowest GitHub
+    /// number.
+    pub fixed_issue_count: i64,
+    pub fixed_issue_id: Option<IssueId>,
+    pub fixed_issue_number: Option<i64>,
 }

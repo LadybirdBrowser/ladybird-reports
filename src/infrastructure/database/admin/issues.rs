@@ -1,8 +1,10 @@
+use chrono::{DateTime, Utc};
 use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::{
     domain::{
         AuditAction, GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState, ReportId, ReportState,
+        STACK_SIGNATURE_VERSION, release_has_fix,
     },
     error::{AppError, Result},
     infrastructure::{
@@ -355,6 +357,148 @@ impl AdminDatabase {
         Ok(Some(IssueDetails { issue, reports, events }))
     }
 
+    /// Records the first listed release with the issue's fix, or forgets it. With a release, the crash reports in triage
+    /// that have the issue's stack signature and come from a release published before it are linked to the issue.
+    /// Returns how many were.
+    pub async fn set_issue_fixed_in_version(
+        &self,
+        issue_id: IssueId,
+        fixed_in: Option<&str>,
+        actor: i64,
+    ) -> Result<usize> {
+        let mut transaction = self.pool.begin().await?;
+        lock_issue_operations(&mut transaction).await?;
+
+        let fixed_at = match fixed_in {
+            Some(version) => {
+                let published_at: Option<DateTime<Utc>> =
+                    sqlx::query_scalar("SELECT published_at FROM releases WHERE version = $1 FOR KEY SHARE")
+                        .bind(version)
+                        .fetch_optional(&mut *transaction)
+                        .await?;
+                Some(published_at.ok_or(AppError::InvalidRequest("Choose a listed release"))?)
+            }
+            None => None,
+        };
+
+        let previous: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT fixed_in_version FROM issues
+             WHERE id = $1 AND merged_into IS NULL AND state <> 'rejected'
+             FOR UPDATE",
+        )
+        .bind(issue_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let previous = previous.ok_or(AppError::NotFound("Issue not found"))?;
+
+        if previous.as_deref() != fixed_in {
+            sqlx::query("UPDATE issues SET fixed_in_version = $2, updated_at = now() WHERE id = $1")
+                .bind(issue_id)
+                .bind(fixed_in)
+                .execute(&mut *transaction)
+                .await?;
+            insert_audit_event(
+                &mut *transaction,
+                Some(actor),
+                AuditAction::IssueUpdateFixedIn,
+                Some(issue_id.0),
+                serde_json::json!({ "from": previous, "to": fixed_in }),
+            )
+            .await?;
+        }
+
+        let linked = match fixed_at {
+            Some(fixed_at) => {
+                self.link_reports_from_before_fix(&mut transaction, issue_id, fixed_at, None, actor)
+                    .await?
+            }
+            None => 0,
+        };
+        transaction.commit().await?;
+        Ok(linked)
+    }
+
+    /// Links the crash reports in triage that have the issue's stack signature and come from a release published before
+    /// `fixed_at`, when the issue's fix was, or only those from `version`. Returns how many were.
+    ///
+    /// Like the stack indexer, this doesn't link a report to the issue when another would take it too: an open issue,
+    /// or a resolved one that names the release with its fix. It leaves alone a report that isn't to be linked
+    /// automatically, such as one a maintainer unlinked.
+    pub(super) async fn link_reports_from_before_fix(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, Postgres>,
+        issue_id: IssueId,
+        fixed_at: DateTime<Utc>,
+        version: Option<&str>,
+        actor: i64,
+    ) -> Result<usize> {
+        let candidates: Vec<(ReportId, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT reports.id, releases.published_at
+             FROM reports
+             LEFT JOIN releases ON releases.version = reports.client_version
+             WHERE reports.issue_id IS NULL
+                AND reports.state = 'triage'
+                AND reports.storage_state = 'ready'
+                AND reports.auto_match_eligible
+                AND ($3::text IS NULL OR reports.client_version = $3)
+                AND EXISTS (
+                    SELECT 1
+                    FROM report_stack_signatures AS candidate
+                    JOIN report_stack_signatures AS linked_signature
+                        ON linked_signature.fingerprint = candidate.fingerprint
+                        AND linked_signature.algorithm_version = candidate.algorithm_version
+                    JOIN reports AS linked
+                        ON linked.id = linked_signature.report_id
+                    WHERE candidate.report_id = reports.id
+                        AND candidate.algorithm_version = $2
+                        AND candidate.fingerprint IS NOT NULL
+                        AND linked.issue_id = $1
+                        AND linked.kind = reports.kind
+                        AND linked.storage_state = 'ready'
+                        AND linked.state IN ('confirmed', 'resolved')
+                )
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM report_stack_signatures AS candidate
+                    JOIN report_stack_signatures AS other_signature
+                        ON other_signature.fingerprint = candidate.fingerprint
+                        AND other_signature.algorithm_version = candidate.algorithm_version
+                    JOIN reports AS other
+                        ON other.id = other_signature.report_id
+                    JOIN issues AS other_issue
+                        ON other_issue.id = other.issue_id
+                    WHERE candidate.report_id = reports.id
+                        AND candidate.algorithm_version = $2
+                        AND other.issue_id <> $1
+                        AND other.kind = reports.kind
+                        AND other.storage_state = 'ready'
+                        AND other_issue.merged_into IS NULL
+                        AND (
+                            (other.state = 'confirmed'
+                                AND other_issue.state <> 'rejected'
+                                AND other_issue.resolved_at IS NULL
+                                AND other_issue.github_state = 'open')
+                            OR (other.state IN ('confirmed', 'resolved')
+                                AND other_issue.state = 'resolved'
+                                AND other_issue.fixed_in_version IS NOT NULL)
+                        )
+                )",
+        )
+        .bind(issue_id)
+        .bind(STACK_SIGNATURE_VERSION)
+        .bind(version)
+        .fetch_all(&mut **transaction)
+        .await?;
+        let older: Vec<ReportId> = candidates
+            .into_iter()
+            .filter(|(_, released_at)| released_at.is_some_and(|released_at| !release_has_fix(released_at, fixed_at)))
+            .map(|(report_id, _)| report_id)
+            .collect();
+
+        self.link_reports(transaction, &older, issue_id, actor).await?;
+        Ok(older.len())
+    }
+
     pub async fn find_issue(&self, issue_id: IssueId) -> Result<Option<IssueRecord>> {
         sqlx::query_as(
             "SELECT
@@ -364,6 +508,7 @@ impl AdminDatabase {
                 state,
                 resolved_at,
                 merged_into,
+                fixed_in_version,
                 github_number,
                 github_repository,
                 github_issue_id,
@@ -414,7 +559,8 @@ impl AdminDatabase {
         Ok(())
     }
 
-    /// Unlinks a locked report from its issue within the caller's transaction, which returns it to triage.
+    /// Unlinks a locked report from its issue within the caller's transaction, which returns it to triage, where it isn't
+    /// linked automatically again.
     pub(super) async fn unlink_report(
         &self,
         transaction: &mut sqlx::Transaction<'_, Postgres>,
@@ -425,7 +571,7 @@ impl AdminDatabase {
     ) -> Result<()> {
         sqlx::query(
             "UPDATE reports
-             SET issue_id = NULL, state = 'triage', updated_at = now()
+             SET issue_id = NULL, state = 'triage', auto_match_eligible = false, updated_at = now()
              WHERE id = $1 AND issue_id = $2
                 AND storage_state = 'ready'",
         )

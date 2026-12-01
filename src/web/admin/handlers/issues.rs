@@ -13,7 +13,7 @@ use crate::{
     application::{SCREENSHOT_PLACEHOLDER, embed_screenshot, screenshot_attachment},
     domain::{GithubLinkState, IssueId, IssueReportAction, IssueSearch, IssueState, ReportId},
     error::{AppError, Result},
-    infrastructure::database::{IssueRecord, IssueSummary, ReportDetails},
+    infrastructure::database::{IssueRecord, IssueSummary, Release, ReportDetails},
 };
 
 use super::super::{
@@ -58,8 +58,33 @@ pub struct IssueTemplate {
     description_html: String,
     reports: Vec<ReportRow>,
     potential_matches: Vec<ReportRow>,
+    /// How many reports saving the release that fixed the issue just linked to it.
+    linked_reports: Option<usize>,
+    releases: Vec<ReleaseOption>,
     events: Vec<HistoryEvent>,
     github_field_warning: bool,
+}
+
+#[derive(Deserialize)]
+pub struct IssueQuery {
+    linked: Option<usize>,
+}
+
+/// A listed release, as the Fixed in form offers it.
+pub struct ReleaseOption {
+    version: String,
+    label: String,
+    selected: bool,
+}
+
+impl ReleaseOption {
+    fn new(release: Release, fixed_in: Option<&str>) -> Self {
+        Self {
+            label: format!("{} · {}", release.version, release.published_at.format("%-d %b %Y")),
+            selected: fixed_in == Some(release.version.as_str()),
+            version: release.version,
+        }
+    }
 }
 
 /// Images that were uploaded to GitHub are shown through this service, which fetches them from GitHub: the storage
@@ -348,6 +373,7 @@ pub async fn show(
     State(state): State<AdminState>,
     Extension(session): Extension<Session>,
     Path(issue_id): Path<IssueId>,
+    Query(query): Query<IssueQuery>,
 ) -> Result<TemplateResponse<IssueTemplate>> {
     let issue_state = state
         .database
@@ -395,6 +421,14 @@ pub async fn show(
 
     let events = details.events.into_iter().map(HistoryEvent::from).collect();
 
+    let releases = state
+        .database
+        .releases()
+        .await?
+        .into_iter()
+        .map(|release| ReleaseOption::new(release, details.issue.fixed_in_version.as_deref()))
+        .collect();
+
     Ok(TemplateResponse(IssueTemplate {
         navigation: Some(Navigation::for_session(&state, &session)),
         asset_version: super::assets::asset_version(),
@@ -402,8 +436,43 @@ pub async fn show(
         description_html,
         reports,
         potential_matches,
+        linked_reports: query.linked,
+        releases,
         events,
         github_field_warning,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct FixedInForm {
+    csrf: String,
+    fixed_in_version: String,
+}
+
+pub async fn set_fixed_in(
+    State(state): State<AdminState>,
+    Extension(session): Extension<Session>,
+    Path(issue_id): Path<IssueId>,
+    Form(form): Form<FixedInForm>,
+) -> Result<Redirect> {
+    session.verify_csrf(&form.csrf)?;
+    let fixed_in = Some(form.fixed_in_version.as_str()).filter(|version| !version.is_empty());
+
+    let linked = state
+        .database
+        .set_issue_fixed_in_version(issue_id, fixed_in, session.github_id)
+        .await?;
+
+    tracing::info!(
+        event = "issue.update_fixed_in",
+        %issue_id,
+        to = fixed_in,
+        linked,
+        actor = session.login,
+    );
+    Ok(Redirect::to(&match fixed_in {
+        Some(_) if linked > 0 => format!("/issues/{issue_id}?linked={linked}"),
+        _ => format!("/issues/{issue_id}"),
     }))
 }
 
