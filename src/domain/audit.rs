@@ -25,6 +25,9 @@ text_enum! {
         FieldDefinitionCreate => "field_definition.create",
         FieldDefinitionUpdate => "field_definition.update",
         FieldDefinitionsReorder => "field_definitions.reorder",
+        ReleaseCreate => "release.create",
+        ReleaseUpdate => "release.update",
+        ReleaseDelete => "release.delete",
     }
 }
 

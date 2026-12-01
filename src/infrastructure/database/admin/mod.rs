@@ -6,6 +6,7 @@ mod issues;
 mod maintenance;
 mod models;
 mod notifications;
+mod releases;
 mod repeats;
 mod report_shares;
 mod reports;

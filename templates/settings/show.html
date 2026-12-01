@@ -143,4 +143,83 @@
             </form>
         </div>
     </section>
+
+    <section class="card settings-table" id="releases" aria-labelledby="releases-title">
+        <div class="card-header">
+            <div>
+                <h2 id="releases-title">Releases</h2>
+                <p>Ladybird releases and when each was published, in UTC.</p>
+            </div>
+            <span class="badge badge-neutral">{{ releases.len() }}</span>
+        </div>
+
+        {% if releases.is_empty() %}
+            <p class="card-body quiet">No releases are listed.</p>
+        {% else %}
+            <div class="table-scroll">
+                <table class="release-table">
+                    <thead>
+                        <tr>
+                            <th>Version</th>
+                            <th>Published (UTC)</th>
+                            <th><span class="visually-hidden">Action</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for release in releases %}
+                            <tr>
+                                <td class="release-version"><code>{{ release.version }}</code></td>
+                                <td class="release-time">
+                                    <form class="release-time-form" method="post" action="/settings/releases/update">
+                                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                        <input type="hidden" name="version" value="{{ release.version }}">
+                                        <input
+                                            type="datetime-local"
+                                            name="published_at"
+                                            step="1"
+                                            value="{{ release.published_at }}"
+                                            aria-label="When {{ release.version }} was published (UTC)"
+                                            required
+                                        >
+                                        <button class="button-secondary table-action" type="submit">Save</button>
+                                    </form>
+                                </td>
+                                <td class="release-action">
+                                    <form method="post" action="/settings/releases/remove">
+                                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                        <input type="hidden" name="version" value="{{ release.version }}">
+                                        <button
+                                            class="button-secondary table-action"
+                                            type="submit"
+                                            aria-label="Remove {{ release.version }}"
+                                        >Remove</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+
+        <div class="field-definition-panel release-panel">
+            <div>
+                <p class="eyebrow">Release</p>
+                <h3>Add a release</h3>
+                <p class="form-note">Use the version exactly as the release's reports send it.</p>
+            </div>
+            <form method="post" action="/settings/releases">
+                <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                <label>
+                    Version
+                    <input name="version" maxlength="256" required>
+                </label>
+                <label>
+                    Published (UTC)
+                    <input type="datetime-local" name="published_at" step="1" value="{{ now }}" required>
+                </label>
+                <button type="submit">Add release</button>
+            </form>
+        </div>
+    </section>
 {% endblock %}

@@ -139,12 +139,16 @@ an older public API cannot read the configuration afterwards.
 Recognized field definitions control labels, value types, and display order. Drag a row handle to reorder it; the new
 order is saved immediately. Unknown fields remain available in reports until a definition is added.
 
+**Releases** lists the Ladybird releases and when each was published, in UTC. Add a release when it is published, with
+its version exactly as the release's reports send it. A release's time can be changed, and a release can be removed.
+
 ## Audit log
 
 The audit log records report submissions, sign-ins and sign-outs, configuration changes, field definition changes,
-source blocks, and issue actions. Action names describe the operation; details record the affected fields or state
-transition. For example, `report.update_state` includes `from` and `to` values. Configuration events record changed
-setting paths without storing their values again. Anonymous report submission events have no maintainer actor.
+release list changes, source blocks, and issue actions. Action names describe the operation; details record the
+affected fields or state transition. For example, `report.update_state` includes `from` and `to` values. Configuration
+events record changed setting paths without storing their values again. Anonymous report submission events have no
+maintainer actor.
 
 `session.denied` records a GitHub account that completed sign-in but is not on the authorization team. Its login is
 shown in the actor column and its GitHub ID is in the details. Repeated denials are limited by
