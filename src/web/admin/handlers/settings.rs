@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     response::Redirect,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Deserialize;
 
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
         SettingDefinition,
     },
     error::{AppError, Result},
-    infrastructure::database::AuditEvent,
+    infrastructure::database::{AuditEvent, Release},
 };
 
 use super::super::{
@@ -33,6 +33,23 @@ pub struct SettingsTemplate {
     updated_at: DateTime<Utc>,
     fields: Vec<FieldDefinition>,
     setting_definitions: &'static [SettingDefinition],
+    releases: Vec<ReleaseView>,
+    /// What the form for adding a release starts with, since a release is usually added as it is published.
+    now: String,
+}
+
+pub struct ReleaseView {
+    version: String,
+    published_at: String,
+}
+
+impl ReleaseView {
+    fn new(release: Release) -> Self {
+        Self {
+            version: release.version,
+            published_at: datetime_input_value(release.published_at),
+        }
+    }
 }
 
 #[derive(Template)]
@@ -74,6 +91,14 @@ pub async fn show(
         updated_at: configuration.updated_at,
         fields: state.database.field_definitions().await?,
         setting_definitions: SETTING_DEFINITIONS,
+        releases: state
+            .database
+            .releases()
+            .await?
+            .into_iter()
+            .map(ReleaseView::new)
+            .collect(),
+        now: datetime_input_value(Utc::now()),
     }))
 }
 
@@ -168,6 +193,81 @@ pub async fn reorder_fields(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct ReleaseForm {
+    csrf: String,
+    version: String,
+    published_at: String,
+}
+
+pub async fn add_release(
+    State(state): State<AdminState>,
+    Extension(session): Extension<Session>,
+    Form(form): Form<ReleaseForm>,
+) -> Result<Redirect> {
+    session.verify_csrf(&form.csrf)?;
+
+    let version = form.version.trim();
+    let published_at = parse_datetime_input(&form.published_at)?;
+    state
+        .database
+        .add_release(version, published_at, session.github_id)
+        .await?;
+
+    tracing::info!(event = "release.create", version, actor = session.login);
+    Ok(Redirect::to("/settings#releases"))
+}
+
+pub async fn update_release(
+    State(state): State<AdminState>,
+    Extension(session): Extension<Session>,
+    Form(form): Form<ReleaseForm>,
+) -> Result<Redirect> {
+    session.verify_csrf(&form.csrf)?;
+
+    let published_at = parse_datetime_input(&form.published_at)?;
+    state
+        .database
+        .update_release(&form.version, published_at, session.github_id)
+        .await?;
+
+    tracing::info!(event = "release.update", version = form.version, actor = session.login);
+    Ok(Redirect::to("/settings#releases"))
+}
+
+#[derive(Deserialize)]
+pub struct RemoveReleaseForm {
+    csrf: String,
+    version: String,
+}
+
+pub async fn remove_release(
+    State(state): State<AdminState>,
+    Extension(session): Extension<Session>,
+    Form(form): Form<RemoveReleaseForm>,
+) -> Result<Redirect> {
+    session.verify_csrf(&form.csrf)?;
+
+    state.database.remove_release(&form.version, session.github_id).await?;
+
+    tracing::info!(event = "release.delete", version = form.version, actor = session.login);
+    Ok(Redirect::to("/settings#releases"))
+}
+
+/// The value of a `datetime-local` input, which has no time zone: the Settings page shows release times in UTC.
+fn datetime_input_value(time: DateTime<Utc>) -> String {
+    time.format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+fn parse_datetime_input(text: &str) -> Result<DateTime<Utc>> {
+    // A browser leaves out the seconds when they are zero.
+    ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"]
+        .into_iter()
+        .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
+        .map(|time| time.and_utc())
+        .ok_or(AppError::InvalidRequest("Invalid release time"))
+}
+
 const OPERATIONS_PAGE_SIZE: usize = 100;
 
 #[derive(Deserialize)]
@@ -253,4 +353,23 @@ fn denied_sign_in_login(action: Option<AuditAction>, details: &serde_json::Value
     }
 
     details.get("login")?.as_str().map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    #[test]
+    fn release_times_round_trip_through_the_input_in_utc() {
+        let time = Utc.with_ymd_and_hms(2026, 11, 30, 2, 6, 48).unwrap();
+        assert_eq!(datetime_input_value(time), "2026-11-30T02:06:48");
+        assert_eq!(parse_datetime_input("2026-11-30T02:06:48").unwrap(), time);
+        assert_eq!(
+            parse_datetime_input("2026-11-30T02:06").unwrap(),
+            Utc.with_ymd_and_hms(2026, 11, 30, 2, 6, 0).unwrap()
+        );
+        assert!(parse_datetime_input("30/11/2026 02:06").is_err());
+    }
 }

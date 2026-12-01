@@ -258,3 +258,9 @@ pub struct ConfigurationRecord {
     pub value: Value,
     pub updated_at: DateTime<Utc>,
 }
+
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Release {
+    pub version: String,
+    pub published_at: DateTime<Utc>,
+}

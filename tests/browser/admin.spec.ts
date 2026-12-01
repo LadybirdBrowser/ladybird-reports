@@ -1075,6 +1075,34 @@ test.describe("authenticated management UI", () => {
     await expect(orderedRows.nth(2)).toContainText("stack");
   });
 
+  test("lists releases newest first by when they were published", async ({ page }) => {
+    await page.goto("/settings");
+    const releases = page.getByRole("region", { name: "Releases" });
+    const addRelease = async (version: string, publishedAt: string) => {
+      await releases.getByLabel("Version", { exact: true }).fill(version);
+      await releases.getByLabel("Published (UTC)", { exact: true }).fill(publishedAt);
+      await releases.getByRole("button", { name: "Add release" }).click();
+      await expect(releases.getByRole("cell", { name: version, exact: true })).toBeVisible();
+    };
+
+    await addRelease("2031.5.0", "2031-02-03T04:05:06");
+    await addRelease("2031.6.0", "2031-02-10T12:00:01");
+    const rows = releases.locator("tbody tr").filter({ hasText: /2031\.[56]\.0/ });
+    await expect(rows.nth(0)).toContainText("2031.6.0");
+    await expect(rows.nth(1)).toContainText("2031.5.0");
+    await expect(releases.getByLabel("When 2031.5.0 was published (UTC)")).toHaveValue("2031-02-03T04:05:06");
+
+    // The order follows a changed time, not the version.
+    await releases.getByLabel("When 2031.5.0 was published (UTC)").fill("2031-02-11T08:30:15");
+    await rows.nth(1).getByRole("button", { name: "Save" }).click();
+    await expect(rows.nth(0)).toContainText("2031.5.0");
+    await expect(releases.getByLabel("When 2031.5.0 was published (UTC)")).toHaveValue("2031-02-11T08:30:15");
+
+    await releases.getByRole("button", { name: "Remove 2031.6.0" }).click();
+    await expect(releases.getByRole("cell", { name: "2031.6.0", exact: true })).toHaveCount(0);
+    await expect(releases.getByRole("cell", { name: "2031.5.0", exact: true })).toBeVisible();
+  });
+
   test("explains the runtime setting under the caret", async ({ page }) => {
     await page.goto("/settings");
 
