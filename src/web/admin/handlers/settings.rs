@@ -10,8 +10,8 @@ use serde::Deserialize;
 
 use crate::{
     domain::{
-        AuditAction, AuditEntity, FieldDefinition, FieldKind, RuntimeConfiguration,
-        SETTING_DEFINITIONS, SettingDefinition,
+        AuditAction, AuditEntity, FieldDefinition, FieldKind, RuntimeConfiguration, SETTING_DEFINITIONS,
+        SettingDefinition,
     },
     error::{AppError, Result},
     infrastructure::database::AuditEvent,
@@ -65,8 +65,7 @@ pub async fn show(
     Extension(session): Extension<Session>,
 ) -> Result<TemplateResponse<SettingsTemplate>> {
     let configuration = state.database.configuration_record().await?;
-    let configuration_json =
-        serde_json::to_string_pretty(&configuration.value).map_err(AppError::internal)?;
+    let configuration_json = serde_json::to_string_pretty(&configuration.value).map_err(AppError::internal)?;
 
     Ok(TemplateResponse(SettingsTemplate {
         navigation: Some(Navigation::for_session(&state, &session)),
@@ -119,8 +118,7 @@ pub async fn update_field(
 ) -> Result<Redirect> {
     session.verify_csrf(&form.csrf)?;
 
-    let kind =
-        FieldKind::parse(&form.kind).ok_or(AppError::InvalidRequest("Invalid field type"))?;
+    let kind = FieldKind::parse(&form.kind).ok_or(AppError::InvalidRequest("Invalid field type"))?;
     state
         .database
         .upsert_field_definition(&form.key, &form.label, &kind, session.github_id)
@@ -195,15 +193,10 @@ pub async fn operations_list(
     State(state): State<AdminState>,
     Query(query): Query<OperationsQuery>,
 ) -> Result<TemplateResponse<OperationsListTemplate>> {
-    Ok(TemplateResponse(
-        load_operations(&state, query.before_id).await?,
-    ))
+    Ok(TemplateResponse(load_operations(&state, query.before_id).await?))
 }
 
-async fn load_operations(
-    state: &AdminState,
-    before_id: Option<i64>,
-) -> Result<OperationsListTemplate> {
+async fn load_operations(state: &AdminState, before_id: Option<i64>) -> Result<OperationsListTemplate> {
     // One extra row tells us whether another page exists without a count query.
     let mut events = state
         .database
@@ -254,10 +247,7 @@ fn event_view(event: AuditEvent) -> EventView {
 }
 
 /// A denied sign-in has no maintainer actor, so the account that tried to sign in is shown instead of "system".
-fn denied_sign_in_login(
-    action: Option<AuditAction>,
-    details: &serde_json::Value,
-) -> Option<String> {
+fn denied_sign_in_login(action: Option<AuditAction>, details: &serde_json::Value) -> Option<String> {
     if action != Some(AuditAction::SessionDenied) {
         return None;
     }

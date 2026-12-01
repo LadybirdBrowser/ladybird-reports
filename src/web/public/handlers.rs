@@ -77,10 +77,7 @@ pub async fn issue_challenge(
     State(state): State<PublicState>,
     Json(request): Json<ChallengeRequest>,
 ) -> Result<Json<ChallengeResponse>> {
-    let challenge = state
-        .ingestion
-        .issue_challenge(&request.manifest_digest)
-        .await?;
+    let challenge = state.ingestion.issue_challenge(&request.manifest_digest).await?;
 
     Ok(Json(ChallengeResponse {
         algorithm: "sha256-seed-nonce-le-v1",
@@ -224,10 +221,7 @@ async fn receive_and_accept(
         return Err(AppError::InvalidRequest("Missing attachment"));
     }
 
-    state
-        .ingestion
-        .accept_submission(prepared, &source.key)
-        .await
+    state.ingestion.accept_submission(prepared, &source.key).await
 }
 
 async fn read_manifest(multipart: &mut Multipart, maximum_bytes: usize) -> Result<Vec<u8>> {
@@ -238,9 +232,7 @@ async fn read_manifest(multipart: &mut Multipart, maximum_bytes: usize) -> Resul
         .ok_or(AppError::InvalidRequest("Missing report manifest"))?;
 
     if part.name() != Some(MANIFEST_PART_NAME) {
-        return Err(AppError::InvalidRequest(
-            "Report manifest must be the first part",
-        ));
+        return Err(AppError::InvalidRequest("Report manifest must be the first part"));
     }
 
     let mut manifest = Vec::new();
@@ -264,9 +256,7 @@ fn required_header<'a>(headers: &'a HeaderMap, name: &'static str) -> Result<&'a
     headers
         .get(name)
         .and_then(|value| value.to_str().ok())
-        .ok_or(AppError::InvalidRequest(
-            "Missing or invalid submission header",
-        ))
+        .ok_or(AppError::InvalidRequest("Missing or invalid submission header"))
 }
 
 pub async fn live() -> &'static str {

@@ -2,10 +2,7 @@ use crate::infrastructure::{attachments::FileAttachmentStore, database::AdminDat
 
 /// Compresses the text attachments that were stored before text was stored compressed. New ones are compressed as they
 /// are accepted, so it looks at each stored one once, when the service starts, and then has nothing left to do.
-pub async fn compress_stored_text_attachments(
-    database: &AdminDatabase,
-    attachments: &FileAttachmentStore,
-) {
+pub async fn compress_stored_text_attachments(database: &AdminDatabase, attachments: &FileAttachmentStore) {
     let keys = match database.text_attachment_storage_keys().await {
         Ok(keys) => keys,
         Err(error) => {

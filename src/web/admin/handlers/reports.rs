@@ -10,16 +10,15 @@ use serde::{Deserialize, Serialize};
 use crate::{
     application::{IssueProposal, propose_issue, title_for_report},
     domain::{
-        AttachmentId, FieldKind, GithubLinkState, IssueId, ParsedStackTrace, PlatformFeatureRow,
-        ReportFix, ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState,
-        ReportStateAction, filter_expression, is_commit_id, parse_stack_trace,
-        platform_feature_rows, stack_fingerprint,
+        AttachmentId, FieldKind, GithubLinkState, IssueId, ParsedStackTrace, PlatformFeatureRow, ReportFix,
+        ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState, ReportStateAction, filter_expression,
+        is_commit_id, parse_stack_trace, platform_feature_rows, stack_fingerprint,
     },
     error::{AppError, Result},
     infrastructure::{
         database::{
-            IssueRecord, PotentialIssueMatch, REPORT_PAGE_SIZE, ReportQuery, ReportSummary,
-            SEARCH_VALUE_LIMIT, StoredAttachment,
+            IssueRecord, PotentialIssueMatch, REPORT_PAGE_SIZE, ReportQuery, ReportSummary, SEARCH_VALUE_LIMIT,
+            StoredAttachment,
         },
         github::is_commit_hash_prefix,
     },
@@ -226,10 +225,7 @@ pub async fn index(
     Extension(session): Extension<Session>,
     Query(filters): Query<ReportFilters>,
 ) -> Result<TemplateResponse<ReportsTemplate>> {
-    let (list, counts) = tokio::try_join!(
-        load_report_list(&state, &filters),
-        state.database.report_state_counts(),
-    )?;
+    let (list, counts) = tokio::try_join!(load_report_list(&state, &filters), state.database.report_state_counts(),)?;
     let filter_bar = FilterBar::new(
         "Filter by report status",
         "/",
@@ -270,10 +266,7 @@ pub async fn list(
     Ok(TemplateResponse(load_report_list(&state, &filters).await?))
 }
 
-async fn load_report_list(
-    state: &AdminState,
-    filters: &ReportFilters,
-) -> Result<ReportListTemplate> {
+async fn load_report_list(state: &AdminState, filters: &ReportFilters) -> Result<ReportListTemplate> {
     if filters.before.is_some() != filters.before_id.is_some() {
         return Err(AppError::InvalidRequest("Incomplete report cursor"));
     }
@@ -290,9 +283,7 @@ async fn load_report_list(
     let mut reports = state.database.list_reports(&query).await?;
     let has_more = reports.len() > REPORT_PAGE_SIZE;
     reports.truncate(REPORT_PAGE_SIZE);
-    let next_page = has_more
-        .then(|| next_page_url(filters, reports.last()))
-        .flatten();
+    let next_page = has_more.then(|| next_page_url(filters, reports.last())).flatten();
     let reports = reports.into_iter().map(ReportRow::from).collect();
 
     Ok(ReportListTemplate { reports, next_page })
@@ -361,10 +352,7 @@ pub async fn search_completions(
         ];
         let definitions = state.database.field_definitions().await?;
         for definition in &definitions {
-            if !matches!(
-                definition.kind.as_str(),
-                "multiline" | "stack_trace" | "attachment"
-            ) {
+            if !matches!(definition.kind.as_str(), "multiline" | "stack_trace" | "attachment") {
                 keys.push((&definition.key, &definition.label));
             }
         }
@@ -388,14 +376,8 @@ pub async fn search_completions(
     let key = key.to_ascii_lowercase();
     let prefix = value_prefix.trim_matches('"').to_ascii_lowercase();
     let values = match key.as_str() {
-        "state" => ReportState::ALL
-            .iter()
-            .map(|state| state.as_str().to_owned())
-            .collect(),
-        "kind" => ReportKind::ALL
-            .iter()
-            .map(|kind| kind.as_str().to_owned())
-            .collect(),
+        "state" => ReportState::ALL.iter().map(|state| state.as_str().to_owned()).collect(),
+        "kind" => ReportKind::ALL.iter().map(|kind| kind.as_str().to_owned()).collect(),
         "id" | "report" => Vec::new(),
         _ => {
             let values = state.database.report_search_values(&key).await?;
@@ -433,11 +415,7 @@ pub(super) fn report_list_metadata(report: &ReportSummary) -> String {
         report.architecture.as_deref(),
         &report.client_version,
     );
-    let url = report
-        .url
-        .as_deref()
-        .map(str::trim)
-        .filter(|url| !url.is_empty());
+    let url = report.url.as_deref().map(str::trim).filter(|url| !url.is_empty());
 
     match url {
         Some(url) if metadata.is_empty() => url.to_owned(),
@@ -478,15 +456,8 @@ pub async fn show(
     };
     let issue_proposal = propose_issue(&details);
     let platform = field_string(&details.fields, "platform").unwrap_or_else(|| "Unknown".into());
-    let architecture =
-        field_string(&details.fields, "architecture").unwrap_or_else(|| "Unknown".into());
-    let github_repository = state
-        .database
-        .configuration()
-        .await?
-        .github
-        .repository
-        .clone();
+    let architecture = field_string(&details.fields, "architecture").unwrap_or_else(|| "Unknown".into());
+    let github_repository = state.database.configuration().await?.github.repository.clone();
     let page_url = field_string(&details.fields, "url").filter(|url| !url.trim().is_empty());
 
     let mut overview = vec![
@@ -527,26 +498,15 @@ pub async fn show(
     overview.push(OverviewField {
         label: "Submitted",
         value: display_timestamp(details.report.created_at).text(),
-        filter_url: Some(submitted_date_filter_url(
-            details.report.created_at.date_naive(),
-        )),
+        filter_url: Some(submitted_date_filter_url(details.report.created_at.date_naive())),
         full_width: false,
         link: FieldLink::Time(details.report.created_at),
     });
 
     // Older clients only supplied the combined build envelope. Put that long value on its own row, after the shorter
     // submission details. Newer clients expose its parts as regular fields below, so avoid repeating them here.
-    if !details
-        .fields
-        .iter()
-        .any(|field| field.key == "build_configuration")
-    {
-        let mut build = OverviewField::searchable(
-            "Build",
-            &details.report.build,
-            "build",
-            &details.report.build,
-        );
+    if !details.fields.iter().any(|field| field.key == "build_configuration") {
+        let mut build = OverviewField::searchable("Build", &details.report.build, "build", &details.report.build);
         build.full_width = true;
         overview.push(build);
     }
@@ -581,9 +541,7 @@ pub async fn show(
         let key = field.key;
 
         // Shown in the overview instead, as long as there is something to show.
-        if matches!(key.as_str(), "platform" | "architecture")
-            || (key == "url" && page_url.is_some())
-        {
+        if matches!(key.as_str(), "platform" | "architecture") || (key == "url" && page_url.is_some()) {
             continue;
         }
 
@@ -605,11 +563,7 @@ pub async fn show(
             Some(kind @ (FieldKind::Url | FieldKind::CommitId)) => kind,
             _ => field.kind,
         };
-        let display_kind = if is_stack {
-            FieldKind::StackTrace
-        } else {
-            linked_kind
-        };
+        let display_kind = if is_stack { FieldKind::StackTrace } else { linked_kind };
         let link = match linked_kind {
             FieldKind::Url => untrusted_url_link(&value),
             FieldKind::CommitId if is_commit_id(&value) => FieldLink::Commit(format!(
@@ -621,10 +575,7 @@ pub async fn show(
         let platform_features = (field.kind == FieldKind::PlatformFeatures)
             .then(|| platform_feature_rows(&field.value))
             .flatten()
-            .map(|rows| PlatformFeaturesView {
-                rows,
-                reported: true,
-            });
+            .map(|rows| PlatformFeaturesView { rows, reported: true });
         let holds_text_block = matches!(
             field.kind,
             FieldKind::Multiline | FieldKind::StackTrace | FieldKind::PlatformFeatures
@@ -707,9 +658,7 @@ pub async fn show(
         attachments,
         events,
         url_dialog_field: CopyTarget { label: "URL" },
-        share_dialog_field: CopyTarget {
-            label: "share link",
-        },
+        share_dialog_field: CopyTarget { label: "share link" },
     }))
 }
 
@@ -762,9 +711,7 @@ pub async fn assign_to_issue(
     session.verify_csrf(&form.csrf)?;
     state.database.ensure_report_unassigned(report_id).await?;
 
-    let issue_id =
-        add_reports_to_selected_issue(&state, &session, &form.issue_selection, &[report_id])
-            .await?;
+    let issue_id = add_reports_to_selected_issue(&state, &session, &form.issue_selection, &[report_id]).await?;
 
     tracing::info!(
         event = "report.update_issue",
@@ -815,9 +762,7 @@ async fn selected_fix(state: &AdminState, session: &Session, selection: &str) ->
     } else if let Some(value) = selection.strip_prefix("commit:") {
         (ReportFixKind::Commit, value)
     } else {
-        return Err(AppError::InvalidRequest(
-            "Select a pull request or a commit",
-        ));
+        return Err(AppError::InvalidRequest("Select a pull request or a commit"));
     };
 
     let configuration = state.database.configuration().await?;
@@ -830,14 +775,9 @@ async fn selected_fix(state: &AdminState, session: &Session, selection: &str) ->
                 .ok()
                 .filter(|number| *number > 0)
                 .ok_or(AppError::InvalidRequest("Select a pull request"))?;
-            let pull_request = state
-                .github
-                .pull_request(&access_token, repository, number)
-                .await?;
+            let pull_request = state.github.pull_request(&access_token, repository, number).await?;
             if pull_request.merged_at.is_none() {
-                return Err(AppError::InvalidRequest(
-                    "Only a merged pull request resolves a report",
-                ));
+                return Err(AppError::InvalidRequest("Only a merged pull request resolves a report"));
             }
             ReportFix {
                 kind,
@@ -850,10 +790,7 @@ async fn selected_fix(state: &AdminState, session: &Session, selection: &str) ->
             if !is_commit_hash_prefix(value) {
                 return Err(AppError::InvalidRequest("Select a commit"));
             }
-            let commit = state
-                .github
-                .commit(&access_token, repository, value)
-                .await?;
+            let commit = state.github.commit(&access_token, repository, value).await?;
             if !state
                 .github
                 .default_branch_contains(&access_token, repository, &commit.sha)
@@ -903,11 +840,7 @@ async fn add_reports_to_selected_issue(
         let access_token = session.github_access_token(state)?;
         let github_issue = state
             .github
-            .issue(
-                &access_token,
-                &configuration.github.repository,
-                github_number,
-            )
+            .issue(&access_token, &configuration.github.repository, github_number)
             .await?;
         Ok(state
             .database
@@ -973,9 +906,7 @@ pub async fn bulk_action(
         return Err(AppError::InvalidRequest("Select reports"));
     }
     if report_ids.len() > BULK_REPORT_LIMIT {
-        return Err(AppError::InvalidRequest(
-            "Select at most 200 reports at a time",
-        ));
+        return Err(AppError::InvalidRequest("Select at most 200 reports at a time"));
     }
 
     let state_action = match form.action {
@@ -992,14 +923,10 @@ pub async fn bulk_action(
                 fix = fix.url,
                 actor = session.login,
             );
-            return Ok(Redirect::to(
-                validated_return_to(&form.return_to).unwrap_or("/"),
-            ));
+            return Ok(Redirect::to(validated_return_to(&form.return_to).unwrap_or("/")));
         }
         BulkReportAction::AddToIssue => {
-            let issue_id =
-                add_reports_to_selected_issue(&state, &session, &form.issue_selection, &report_ids)
-                    .await?;
+            let issue_id = add_reports_to_selected_issue(&state, &session, &form.issue_selection, &report_ids).await?;
             tracing::info!(
                 event = "report.bulk_update_issue",
                 reports = report_ids.len(),
@@ -1029,9 +956,7 @@ pub async fn bulk_action(
         actor = session.login,
     );
 
-    Ok(Redirect::to(
-        validated_return_to(&form.return_to).unwrap_or("/"),
-    ))
+    Ok(Redirect::to(validated_return_to(&form.return_to).unwrap_or("/")))
 }
 
 #[derive(Deserialize)]
@@ -1121,9 +1046,7 @@ const REJECTION_REASON_LIMIT: usize = 500;
 fn rejection_reason(reason: &str) -> Result<Option<&str>> {
     let reason = reason.trim();
     if reason.chars().count() > REJECTION_REASON_LIMIT {
-        return Err(AppError::InvalidRequest(
-            "Give a reason of at most 500 characters",
-        ));
+        return Err(AppError::InvalidRequest("Give a reason of at most 500 characters"));
     }
     Ok((!reason.is_empty()).then_some(reason))
 }
@@ -1314,8 +1237,7 @@ fn next_page_url(
     last: Option<&crate::infrastructure::database::ReportSummary>,
 ) -> Option<String> {
     let last = last?;
-    let mut url =
-        reqwest::Url::parse("http://localhost/api/report-list").expect("static URL is valid");
+    let mut url = reqwest::Url::parse("http://localhost/api/report-list").expect("static URL is valid");
 
     {
         let mut query = url.query_pairs_mut();
@@ -1335,10 +1257,7 @@ fn next_page_url(
         }
     }
 
-    Some(format!(
-        "/api/report-list?{}",
-        url.query().unwrap_or_default()
-    ))
+    Some(format!("/api/report-list?{}", url.query().unwrap_or_default()))
 }
 
 /// The label shown for a state and the badge tone, which is named after it.
@@ -1365,10 +1284,7 @@ fn untrusted_url_link(value: &str) -> FieldLink {
     }
 }
 
-fn field_string(
-    fields: &[crate::infrastructure::database::StoredDiagnosticField],
-    key: &str,
-) -> Option<String> {
+fn field_string(fields: &[crate::infrastructure::database::StoredDiagnosticField], key: &str) -> Option<String> {
     fields
         .iter()
         .find(|field| field.key == key)
@@ -1410,14 +1326,8 @@ mod tests {
     fn rejection_reason_is_trimmed_and_bounded() {
         assert_eq!(rejection_reason("").unwrap(), None);
         assert_eq!(rejection_reason("  \n ").unwrap(), None);
-        assert_eq!(
-            rejection_reason("  No symbols\n").unwrap(),
-            Some("No symbols")
-        );
-        assert_eq!(
-            rejection_reason(&"é".repeat(500)).unwrap().map(str::len),
-            Some(1000)
-        );
+        assert_eq!(rejection_reason("  No symbols\n").unwrap(), Some("No symbols"));
+        assert_eq!(rejection_reason(&"é".repeat(500)).unwrap().map(str::len), Some(1000));
         assert!(rejection_reason(&"x".repeat(501)).is_err());
     }
 

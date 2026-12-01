@@ -47,30 +47,23 @@ pub fn platform_feature_rows(value: &Value) -> Option<Vec<PlatformFeatureRow>> {
         })
         .collect::<Option<Vec<_>>>()?;
 
-    let row =
-        |feature: &Feature, name: &str, depth: usize, has_dependents: bool| PlatformFeatureRow {
-            id: feature.id.to_owned(),
-            name: name.to_owned(),
-            depth,
-            state: text(feature.object, "state").unwrap_or_default(),
-            forced: feature
-                .object
-                .get("forced")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            rule: text(feature.object, "rule"),
-            reason: text(feature.object, "reason"),
-            blocked_by: text(feature.object, "blocked_by"),
-            has_dependents,
-        };
+    let row = |feature: &Feature, name: &str, depth: usize, has_dependents: bool| PlatformFeatureRow {
+        id: feature.id.to_owned(),
+        name: name.to_owned(),
+        depth,
+        state: text(feature.object, "state").unwrap_or_default(),
+        forced: feature.object.get("forced").and_then(Value::as_bool).unwrap_or(false),
+        rule: text(feature.object, "rule"),
+        reason: text(feature.object, "reason"),
+        blocked_by: text(feature.object, "blocked_by"),
+        has_dependents,
+    };
 
     // A feature whose dependency is not in the list is shown at the top, rather than not at all.
     let ids: HashSet<&str> = features.iter().map(|feature| feature.id).collect();
     let mut dependents: HashMap<Option<&str>, Vec<usize>> = HashMap::new();
     for (index, feature) in features.iter().enumerate() {
-        let parent = feature
-            .dependency
-            .filter(|dependency| ids.contains(dependency));
+        let parent = feature.dependency.filter(|dependency| ids.contains(dependency));
         dependents.entry(parent).or_default().push(index);
     }
 
@@ -140,10 +133,7 @@ mod tests {
         ]))
         .unwrap();
 
-        let outline: Vec<_> = rows
-            .iter()
-            .map(|row| (row.name.as_str(), row.depth))
-            .collect();
+        let outline: Vec<_> = rows.iter().map(|row| (row.name.as_str(), row.depth)).collect();
         assert_eq!(
             outline,
             [

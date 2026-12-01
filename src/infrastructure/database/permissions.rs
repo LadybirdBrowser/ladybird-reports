@@ -29,10 +29,7 @@ pub async fn initialize_database(
             tracing::info!(event = "database.reporting_role_verified");
             None
         }
-        None => Some(
-            load_or_create_reporting_credentials(&admin_pool, admin_database_url, secret_cipher)
-                .await?,
-        ),
+        None => Some(load_or_create_reporting_credentials(&admin_pool, admin_database_url, secret_cipher).await?),
     };
 
     Ok((
@@ -43,10 +40,7 @@ pub async fn initialize_database(
     ))
 }
 
-async fn configure_existing_reporting_role(
-    admin_pool: &PgPool,
-    reporting_database_url: &str,
-) -> Result<()> {
+async fn configure_existing_reporting_role(admin_pool: &PgPool, reporting_database_url: &str) -> Result<()> {
     let reporting_pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(reporting_database_url)
@@ -118,9 +112,7 @@ async fn create_reporting_role(admin_pool: &PgPool, role: &str, password: &str) 
     .fetch_one(admin_pool)
     .await?;
 
-    sqlx::query(AssertSqlSafe(statement))
-        .execute(admin_pool)
-        .await?;
+    sqlx::query(AssertSqlSafe(statement)).execute(admin_pool).await?;
     Ok(())
 }
 
@@ -147,9 +139,7 @@ pub async fn apply_ingest_permissions(admin_pool: &PgPool, ingest_role: &str) ->
     ];
 
     for statement in statements {
-        sqlx::query(AssertSqlSafe(statement))
-            .execute(admin_pool)
-            .await?;
+        sqlx::query(AssertSqlSafe(statement)).execute(admin_pool).await?;
     }
 
     let functions = [
@@ -171,9 +161,7 @@ pub async fn apply_ingest_permissions(admin_pool: &PgPool, ingest_role: &str) ->
 
     for function in functions {
         let statement = format!("GRANT EXECUTE ON FUNCTION {function} TO {quoted_role}");
-        sqlx::query(AssertSqlSafe(statement))
-            .execute(admin_pool)
-            .await?;
+        sqlx::query(AssertSqlSafe(statement)).execute(admin_pool).await?;
     }
 
     Ok(())
@@ -188,11 +176,10 @@ async fn clear_pending_bootstrap(admin_pool: &PgPool) -> Result<()> {
 }
 
 async fn verify_ingest_role_exists(admin_pool: &PgPool, ingest_role: &str) -> Result<()> {
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1)")
-            .bind(ingest_role)
-            .fetch_one(admin_pool)
-            .await?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1)")
+        .bind(ingest_role)
+        .fetch_one(admin_pool)
+        .await?;
 
     if !exists {
         return Err(AppError::Internal(anyhow::anyhow!(

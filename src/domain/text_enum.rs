@@ -129,10 +129,7 @@ mod tests {
 
     #[test]
     fn serde_uses_the_text_and_rejects_unknown_values() {
-        assert_eq!(
-            serde_json::to_string(&Sample::SecondWord).unwrap(),
-            "\"second_word\""
-        );
+        assert_eq!(serde_json::to_string(&Sample::SecondWord).unwrap(), "\"second_word\"");
         assert_eq!(
             serde_json::from_value::<Sample>(serde_json::json!("first")).unwrap(),
             Sample::First

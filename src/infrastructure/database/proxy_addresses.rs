@@ -42,11 +42,7 @@ impl ProxyAddresses {
     pub async fn apply(&self, configuration: &mut RuntimeConfiguration) -> Result<()> {
         let mut resolutions = self.resolutions.lock().await;
 
-        resolutions.retain(|host, _| {
-            configuration
-                .trusted_proxy_hosts()
-                .any(|configured| configured == host)
-        });
+        resolutions.retain(|host, _| configuration.trusted_proxy_hosts().any(|configured| configured == host));
 
         for host in configuration.trusted_proxy_hosts() {
             let previous = resolutions.get(host);
@@ -92,9 +88,7 @@ impl ProxyAddresses {
 
 async fn resolve_host(host: &str) -> Result<Vec<IpAddr>> {
     let failure = |reason: &dyn std::fmt::Display| {
-        AppError::Internal(anyhow::anyhow!(
-            "cannot resolve trusted proxy {host}: {reason}"
-        ))
+        AppError::Internal(anyhow::anyhow!("cannot resolve trusted proxy {host}: {reason}"))
     };
 
     let addresses = tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, 0)))

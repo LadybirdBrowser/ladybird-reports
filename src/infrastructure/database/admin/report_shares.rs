@@ -18,13 +18,11 @@ impl AdminDatabase {
     ) -> Result<DateTime<Utc>> {
         let mut transaction = self.pool.begin().await?;
 
-        sqlx::query_scalar::<_, i32>(
-            "SELECT 1 FROM reports WHERE id = $1 AND storage_state = 'ready' FOR SHARE",
-        )
-        .bind(report_id)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(AppError::NotFound("Report not found"))?;
+        sqlx::query_scalar::<_, i32>("SELECT 1 FROM reports WHERE id = $1 AND storage_state = 'ready' FOR SHARE")
+            .bind(report_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or(AppError::NotFound("Report not found"))?;
 
         let share_id = uuid::Uuid::now_v7();
         let expires_at: DateTime<Utc> = sqlx::query_scalar(

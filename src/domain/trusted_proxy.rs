@@ -108,8 +108,7 @@ mod tests {
     #[test]
     fn rejects_bare_addresses_and_malformed_names() {
         for value in [
-            "10.0.0.1", "::1", "", "-proxy", "proxy-", "a..b", ".proxy", "proxy.", "pro xy",
-            "proxy/24", "proxy:80",
+            "10.0.0.1", "::1", "", "-proxy", "proxy-", "a..b", ".proxy", "proxy.", "pro xy", "proxy/24", "proxy:80",
         ] {
             assert!(value.parse::<TrustedProxy>().is_err(), "{value:?}");
         }
@@ -124,8 +123,6 @@ mod tests {
         let proxies: Vec<TrustedProxy> = serde_json::from_value(stored.clone()).unwrap();
 
         assert_eq!(serde_json::to_value(&proxies).unwrap(), stored);
-        assert!(
-            serde_json::from_value::<Vec<TrustedProxy>>(serde_json::json!(["10.0.0.1"])).is_err()
-        );
+        assert!(serde_json::from_value::<Vec<TrustedProxy>>(serde_json::json!(["10.0.0.1"])).is_err());
     }
 }

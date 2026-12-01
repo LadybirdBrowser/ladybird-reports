@@ -11,8 +11,7 @@ use tokio::sync::Semaphore;
 
 use crate::{
     domain::{
-        AttachmentId, AttachmentManifest, AttachmentMediaType, AttachmentReference,
-        IngestionLimits, ReportId, UploadId,
+        AttachmentId, AttachmentManifest, AttachmentMediaType, AttachmentReference, IngestionLimits, ReportId, UploadId,
     },
     error::{AppError, Result},
 };
@@ -98,9 +97,7 @@ impl FileAttachmentStore {
                 return Ok(());
             }
 
-            return Err(AppError::Conflict(
-                "Report attachment directory already exists",
-            ));
+            return Err(AppError::Conflict("Report attachment directory already exists"));
         }
 
         tokio::fs::rename(staging_path, report_path).await?;
@@ -149,10 +146,7 @@ impl FileAttachmentStore {
         Ok(())
     }
 
-    pub async fn stale_staging_uploads(
-        &self,
-        older_than: std::time::SystemTime,
-    ) -> Result<Vec<UploadId>> {
+    pub async fn stale_staging_uploads(&self, older_than: std::time::SystemTime) -> Result<Vec<UploadId>> {
         let mut stale = Vec::new();
         let mut directory = tokio::fs::read_dir(self.root.join("staging")).await?;
 
@@ -198,18 +192,14 @@ impl FileAttachmentStore {
         let attachment_id = components.next();
 
         let valid = prefix == Some("reports")
-            && report_id
-                .and_then(|value| value.parse::<ReportId>().ok())
-                .is_some()
+            && report_id.and_then(|value| value.parse::<ReportId>().ok()).is_some()
             && attachment_id
                 .and_then(|value| value.parse::<AttachmentId>().ok())
                 .is_some()
             && components.next().is_none();
 
         if !valid {
-            return Err(AppError::Internal(anyhow::anyhow!(
-                "invalid attachment storage key"
-            )));
+            return Err(AppError::Internal(anyhow::anyhow!("invalid attachment storage key")));
         }
 
         Ok(self.root.join(storage_key))
@@ -217,11 +207,7 @@ impl FileAttachmentStore {
 }
 
 impl StagingUpload {
-    pub async fn create_writer(
-        &self,
-        attachment_id: AttachmentId,
-        maximum_bytes: u64,
-    ) -> Result<AttachmentWriter> {
+    pub async fn create_writer(&self, attachment_id: AttachmentId, maximum_bytes: u64) -> Result<AttachmentWriter> {
         let path = self.path(attachment_id);
         let file = tokio::fs::OpenOptions::new()
             .create_new(true)
@@ -248,13 +234,7 @@ impl StagingUpload {
 
         for attachment in attachments {
             let attachment_id = attachment_ids[&attachment.id];
-            validate_attachment_file(
-                &self.path(attachment_id),
-                attachment,
-                limits,
-                self.validation_memory(),
-            )
-            .await?;
+            validate_attachment_file(&self.path(attachment_id), attachment, limits, self.validation_memory()).await?;
             validated_ids.insert(attachment_id);
         }
 
@@ -358,9 +338,7 @@ async fn validate_attachment_file(
     let attachment = attachment.clone();
     let limits = limits.clone();
 
-    let memory_permits = limits
-        .png_decoded_bytes
-        .div_ceil(PNG_VALIDATION_MEMORY_UNIT) as u32;
+    let memory_permits = limits.png_decoded_bytes.div_ceil(PNG_VALIDATION_MEMORY_UNIT) as u32;
     let _memory = match attachment.media_type {
         AttachmentMediaType::Png => Some(
             validation_memory
@@ -377,9 +355,7 @@ async fn validate_attachment_file(
             validate_utf8_text(&path, limits.attachment_bytes)?;
             compress_in_place(&path).map(drop)
         }
-        AttachmentMediaType::Png => {
-            validate_png(&path, limits.png_pixels, limits.png_decoded_bytes)
-        }
+        AttachmentMediaType::Png => validate_png(&path, limits.png_pixels, limits.png_decoded_bytes),
     })
     .await
     .map_err(AppError::internal)?
@@ -425,10 +401,7 @@ fn compress_in_place(path: &Path) -> Result<bool> {
             .open(&temporary)?;
         let mut encoder = GzEncoder::new(std::io::BufWriter::new(file), Compression::default());
         encoder.write_all(&bytes)?;
-        let file = encoder
-            .finish()?
-            .into_inner()
-            .map_err(|error| error.into_error())?;
+        let file = encoder.finish()?.into_inner().map_err(|error| error.into_error())?;
         file.sync_all()?;
         std::fs::rename(&temporary, path)
     })();
@@ -445,9 +418,7 @@ fn validate_utf8_text(path: &Path, maximum_bytes: usize) -> Result<()> {
     let bytes = std::fs::read(path)?;
 
     if bytes.len() > maximum_bytes || std::str::from_utf8(&bytes).is_err() {
-        return Err(AppError::InvalidRequest(
-            "Text attachment is not valid bounded UTF-8",
-        ));
+        return Err(AppError::InvalidRequest("Text attachment is not valid bounded UTF-8"));
     }
 
     Ok(())
@@ -470,11 +441,7 @@ fn validate_png(path: &Path, maximum_pixels: u64, maximum_decoded_bytes: usize) 
         .checked_mul(u64::from(info.height))
         .ok_or(AppError::InvalidRequest("PNG dimensions are too large"))?;
 
-    if info.width == 0
-        || info.height == 0
-        || pixels > maximum_pixels
-        || info.animation_control.is_some()
-    {
+    if info.width == 0 || info.height == 0 || pixels > maximum_pixels || info.animation_control.is_some() {
         return Err(AppError::InvalidRequest(
             "PNG dimensions or animation are not supported",
         ));
@@ -516,8 +483,7 @@ mod tests {
     #[test]
     fn text_attachments_must_be_utf8_and_bounded() {
         let mut file = tempfile::NamedTempFile::new().expect("create temporary attachment");
-        file.write_all(b"symbolicated stack")
-            .expect("write attachment");
+        file.write_all(b"symbolicated stack").expect("write attachment");
 
         assert!(validate_utf8_text(file.path(), 64).is_ok());
         assert!(validate_utf8_text(file.path(), 4).is_err());
@@ -552,10 +518,7 @@ mod tests {
     }
 
     /// An attachment file in a store, where the store looks for it: `reports/<report>/<attachment>`.
-    async fn stored_file(
-        directory: &Path,
-        contents: &[u8],
-    ) -> (FileAttachmentStore, String, PathBuf) {
+    async fn stored_file(directory: &Path, contents: &[u8]) -> (FileAttachmentStore, String, PathBuf) {
         let store = FileAttachmentStore::open(directory)
             .await
             .expect("open attachment store");
@@ -566,9 +529,7 @@ mod tests {
         tokio::fs::create_dir_all(path.parent().unwrap())
             .await
             .expect("create report directory");
-        tokio::fs::write(&path, contents)
-            .await
-            .expect("write attachment");
+        tokio::fs::write(&path, contents).await.expect("write attachment");
 
         (store, key, path)
     }
@@ -591,21 +552,11 @@ mod tests {
         assert!(store.compress_stored_text(&key).await.expect("compress"));
         let stored = tokio::fs::read(&path).await.expect("read stored file");
         assert!(stored.starts_with(&GZIP_MAGIC));
-        assert!(
-            stored.len() < text.len() / 10,
-            "{} of {}",
-            stored.len(),
-            text.len()
-        );
+        assert!(stored.len() < text.len() / 10, "{} of {}", stored.len(), text.len());
         assert_eq!(store.read(&key).await.expect("read compressed text"), text);
 
         // Nothing left to do, and nothing left behind.
-        assert!(
-            !store
-                .compress_stored_text(&key)
-                .await
-                .expect("compress again")
-        );
+        assert!(!store.compress_stored_text(&key).await.expect("compress again"));
         assert_eq!(tokio::fs::read(&path).await.expect("read again"), stored);
         let mut siblings = tokio::fs::read_dir(path.parent().unwrap()).await.unwrap();
         assert!(siblings.next_entry().await.unwrap().is_some());
@@ -616,16 +567,9 @@ mod tests {
     async fn an_attachment_that_is_gone_is_not_compressed() {
         let directory = tempfile::tempdir().expect("create attachment root");
         let (store, key, path) = stored_file(directory.path(), b"text").await;
-        tokio::fs::remove_file(&path)
-            .await
-            .expect("remove attachment");
+        tokio::fs::remove_file(&path).await.expect("remove attachment");
 
-        assert!(
-            !store
-                .compress_stored_text(&key)
-                .await
-                .expect("compress missing")
-        );
+        assert!(!store.compress_stored_text(&key).await.expect("compress missing"));
     }
 
     #[tokio::test]
@@ -646,38 +590,26 @@ mod tests {
         let limits = IngestionLimits::default();
         let memory = std::sync::Arc::new(Semaphore::new(1_024));
 
-        validate_attachment_file(
-            &path,
-            &manifest("text/plain", text.len()),
-            &limits,
-            memory.clone(),
-        )
-        .await
-        .expect("validate text");
+        validate_attachment_file(&path, &manifest("text/plain", text.len()), &limits, memory.clone())
+            .await
+            .expect("validate text");
         let stored = tokio::fs::read(&path).await.expect("read stored file");
         assert!(stored.starts_with(&GZIP_MAGIC));
         assert_eq!(store.read(&key).await.expect("read text"), text);
 
         // Text that is not valid is rejected before anything is changed.
-        tokio::fs::write(&path, [0xff, 0xfe])
-            .await
-            .expect("write invalid text");
+        tokio::fs::write(&path, [0xff, 0xfe]).await.expect("write invalid text");
         assert!(
             validate_attachment_file(&path, &manifest("text/plain", 2), &limits, memory.clone())
                 .await
                 .is_err()
         );
-        assert_eq!(
-            tokio::fs::read(&path).await.expect("read invalid text"),
-            [0xff, 0xfe]
-        );
+        assert_eq!(tokio::fs::read(&path).await.expect("read invalid text"), [0xff, 0xfe]);
 
         // An image is not text, so it stays as it was uploaded.
         let image = b"\x89PNG not really".to_vec();
         tokio::fs::write(&path, &image).await.expect("write image");
-        let _ =
-            validate_attachment_file(&path, &manifest("image/png", image.len()), &limits, memory)
-                .await;
+        let _ = validate_attachment_file(&path, &manifest("image/png", image.len()), &limits, memory).await;
         assert_eq!(tokio::fs::read(&path).await.expect("read image"), image);
     }
 
@@ -707,10 +639,7 @@ mod tests {
         let upload_id = UploadId::new();
         let staging_path = directory.path().join("staging").join(upload_id.to_string());
 
-        let staging = store
-            .begin_staging(upload_id)
-            .await
-            .expect("create staging upload");
+        let staging = store.begin_staging(upload_id).await.expect("create staging upload");
         assert!(tokio::fs::try_exists(&staging_path).await.unwrap());
         drop(staging);
 

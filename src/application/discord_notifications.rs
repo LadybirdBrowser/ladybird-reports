@@ -4,14 +4,12 @@ use chrono::SecondsFormat;
 use serde_json::Value;
 
 use crate::{
-    domain::{
-        DiscordConfiguration, ReportKind, concise_function_name, is_commit_id, parse_stack_trace,
-    },
+    domain::{DiscordConfiguration, ReportKind, concise_function_name, is_commit_id, parse_stack_trace},
     infrastructure::{
         database::{AdminDatabase, PendingDiscordNotification},
         discord::{
-            DiscordAllowedMentions, DiscordClient, DiscordDeliveryFailure, DiscordEmbed,
-            DiscordEmbedField, DiscordWebhookMessage,
+            DiscordAllowedMentions, DiscordClient, DiscordDeliveryFailure, DiscordEmbed, DiscordEmbedField,
+            DiscordWebhookMessage,
         },
     },
 };
@@ -114,10 +112,7 @@ impl DiscordNotificationService {
 
                 Duration::from_secs(receipt.cooldown_seconds)
             }
-            Err(failure) => {
-                self.defer_failed_delivery(&notification, discord, failure)
-                    .await
-            }
+            Err(failure) => self.defer_failed_delivery(&notification, discord, failure).await,
         }
     }
 
@@ -127,11 +122,7 @@ impl DiscordNotificationService {
         configuration: &DiscordConfiguration,
         failure: DiscordDeliveryFailure,
     ) -> Duration {
-        let delay_seconds = retry_delay_seconds(
-            configuration,
-            notification.attempt_count,
-            failure.retry_after_seconds,
-        );
+        let delay_seconds = retry_delay_seconds(configuration, notification.attempt_count, failure.retry_after_seconds);
         match self
             .database
             .defer_discord_notification(
@@ -165,11 +156,7 @@ impl DiscordNotificationService {
     }
 }
 
-fn retry_delay_seconds(
-    configuration: &DiscordConfiguration,
-    attempt_count: u32,
-    server_delay: Option<u64>,
-) -> u64 {
+fn retry_delay_seconds(configuration: &DiscordConfiguration, attempt_count: u32, server_delay: Option<u64>) -> u64 {
     let multiplier = 1_u64.checked_shl(attempt_count.min(20)).unwrap_or(u64::MAX);
     let exponential_delay = configuration
         .initial_retry_seconds
@@ -199,15 +186,12 @@ fn report_message(
         .and_then(Value::as_str)
         .map(|stack| stack_description(stack, configuration))
         .or_else(|| {
-            fields
-                .get("description")
-                .and_then(Value::as_str)
-                .map(|description| {
-                    format!(
-                        "**Description**\n{}",
-                        truncate_text(description, 2_000).replace('`', "′")
-                    )
-                })
+            fields.get("description").and_then(Value::as_str).map(|description| {
+                format!(
+                    "**Description**\n{}",
+                    truncate_text(description, 2_000).replace('`', "′")
+                )
+            })
         })
         .unwrap_or_else(|| "A new report is ready for triage.".into());
 
@@ -245,9 +229,7 @@ fn report_message(
             description,
             color: report_color(notification.kind),
             fields: embed_fields,
-            timestamp: notification
-                .created_at
-                .to_rfc3339_opts(SecondsFormat::Secs, true),
+            timestamp: notification.created_at.to_rfc3339_opts(SecondsFormat::Secs, true),
         }],
         allowed_mentions: DiscordAllowedMentions { parse: Vec::new() },
     }
@@ -257,10 +239,7 @@ fn report_message(
 ///
 /// The value comes from an anonymous client, so it only becomes a link when it is a plain hexadecimal commit ID; the
 /// address is built from that and the configured repository, never from anything the client wrote.
-fn commit_field(
-    fields: &serde_json::Map<String, Value>,
-    github_repository: &str,
-) -> Option<DiscordEmbedField> {
+fn commit_field(fields: &serde_json::Map<String, Value>, github_repository: &str) -> Option<DiscordEmbedField> {
     const SHORT_COMMIT_CHARACTERS: usize = 7;
 
     let commit = fields.get("git_commit")?.as_str()?.trim();
@@ -280,10 +259,7 @@ fn commit_field(
 }
 
 fn field_text(value: &Value) -> String {
-    value
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| value.to_string())
+    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
 }
 
 /// The signal that ended the process, by name and number as in `SIGSEGV (11)`. A report may carry only one of the two.
@@ -355,10 +331,7 @@ impl PreviewLine {
             format!("#{}–#{}", self.first, self.last)
         };
 
-        format!(
-            "`{frames}` `{}`\n",
-            self.symbol.as_deref().unwrap_or("Unavailable")
-        )
+        format!("`{frames}` `{}`\n", self.symbol.as_deref().unwrap_or("Unavailable"))
     }
 }
 
@@ -399,9 +372,8 @@ fn stack_description(stack: &str, configuration: &DiscordConfiguration) -> Strin
             None
         } else {
             Some(
-                concise_function_name(&frame.symbol, MAX_FUNCTION_CHARACTERS).unwrap_or_else(
-                    || truncate_text(&frame.symbol.replace('`', "′"), MAX_FUNCTION_CHARACTERS),
-                ),
+                concise_function_name(&frame.symbol, MAX_FUNCTION_CHARACTERS)
+                    .unwrap_or_else(|| truncate_text(&frame.symbol.replace('`', "′"), MAX_FUNCTION_CHARACTERS)),
             )
         };
         lines.push(PreviewLine {
@@ -445,13 +417,10 @@ fn stack_description(stack: &str, configuration: &DiscordConfiguration) -> Strin
 }
 
 fn raw_stack_description(stack: &str, configuration: &DiscordConfiguration) -> String {
-    let selected_lines = stack
-        .lines()
-        .take(configuration.stack_trace_lines)
-        .collect::<Vec<_>>();
+    let selected_lines = stack.lines().take(configuration.stack_trace_lines).collect::<Vec<_>>();
     let selected = selected_lines.join("\n").replace('`', "′");
-    let was_truncated = stack.lines().count() > selected_lines.len()
-        || selected.chars().count() > configuration.stack_trace_characters;
+    let was_truncated =
+        stack.lines().count() > selected_lines.len() || selected.chars().count() > configuration.stack_trace_characters;
     let mut excerpt = truncate_text(&selected, configuration.stack_trace_characters);
     if was_truncated && !excerpt.ends_with('…') {
         excerpt.push('…');
@@ -558,19 +527,17 @@ mod tests {
         );
         let embed = &message.embeds[0];
 
-        assert_eq!(
-            embed.title,
-            "Crash: WebContent::ConnectionFromClient::debug_request"
-        );
+        assert_eq!(embed.title, "Crash: WebContent::ConnectionFromClient::debug_request");
         assert!(embed.url.ends_with(&notification.report_id.to_string()));
         assert!(embed.description.contains("frame one"));
         assert!(embed.description.contains("frame ′two′"));
         assert!(!embed.description.contains("frame three"));
         assert!(embed.description.contains('…'));
         assert!(
-            embed.fields.iter().any(|field| {
-                field.name == "Platform" && field.value == "macOS" && field.inline
-            })
+            embed
+                .fields
+                .iter()
+                .any(|field| { field.name == "Platform" && field.value == "macOS" && field.inline })
         );
         assert!(
             embed
@@ -578,12 +545,7 @@ mod tests {
                 .iter()
                 .any(|field| field.name == "Signal" && field.value == "SIGABRT (6)")
         );
-        assert!(
-            embed
-                .fields
-                .iter()
-                .all(|field| field.name != "Signal number")
-        );
+        assert!(embed.fields.iter().all(|field| field.name != "Signal number"));
         assert!(message.allowed_mentions.parse.is_empty());
     }
 
@@ -650,8 +612,8 @@ mod tests {
     #[test]
     fn a_long_signal_name_keeps_the_number() {
         let name = "SIG".repeat(200);
-        let signal = signal_in_message(serde_json::json!({ "signal": name, "signal_number": 11 }))
-            .expect("signal field");
+        let signal =
+            signal_in_message(serde_json::json!({ "signal": name, "signal_number": 11 })).expect("signal field");
 
         assert!(signal.ends_with("… (11)"));
         assert!(signal.chars().count() <= 256);
@@ -703,8 +665,7 @@ mod tests {
         );
 
         assert!(message.embeds[0].fields.iter().any(|field| {
-            field.name == "Commit"
-                && field.value == "[a71cffa](https://github.com/Example/fork/commit/a71cffae5ad9)"
+            field.name == "Commit" && field.value == "[a71cffa](https://github.com/Example/fork/commit/a71cffae5ad9)"
         }));
     }
 
@@ -731,9 +692,8 @@ mod tests {
 
     #[test]
     fn the_commit_follows_the_version_and_build() {
-        let mut notification = notification_with(
-            serde_json::json!({ "git_commit": "a71cffae5ad9", "platform": "macOS" }),
-        );
+        let mut notification =
+            notification_with(serde_json::json!({ "git_commit": "a71cffae5ad9", "platform": "macOS" }));
         notification.build = "release".into();
         let message = report_message(
             &notification,
@@ -792,9 +752,7 @@ mod tests {
 
     #[test]
     fn frames_left_out_of_the_preview_still_say_there_is_more() {
-        let text = format!(
-            "#0 {BUILD} 0x1\n#1 {BUILD} 0x2\n#2 {BUILD} 0x3 Web::Foo::bar()\n#3 {BUILD} 0x4"
-        );
+        let text = format!("#0 {BUILD} 0x1\n#1 {BUILD} 0x2\n#2 {BUILD} 0x3 Web::Foo::bar()\n#3 {BUILD} 0x4");
         let preview = preview(&text);
 
         assert!(preview.contains("`#0` `Unavailable`"));
@@ -849,16 +807,10 @@ mod tests {
     #[test]
     fn page_url_leaves_out_the_query_and_fragment() {
         for (url, shown) in [
-            (
-                "https://example.test/a?token=secret",
-                "https://example.test/a",
-            ),
+            ("https://example.test/a?token=secret", "https://example.test/a"),
             ("https://example.test/a#section", "https://example.test/a"),
             ("https://example.test/a?b=1#c", "https://example.test/a"),
-            (
-                "https://example.test/#/route?token=secret",
-                "https://example.test/",
-            ),
+            ("https://example.test/#/route?token=secret", "https://example.test/"),
             ("https://example.test?token=secret", "https://example.test"),
             ("https://example.test/a?", "https://example.test/a"),
         ] {
@@ -888,12 +840,7 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(
-            keys,
-            ["allowed_mentions", "embeds", "username"]
-                .into_iter()
-                .collect()
-        );
+        assert_eq!(keys, ["allowed_mentions", "embeds", "username"].into_iter().collect());
 
         // Inside the embed it appears once, as code, which Discord never links.
         let text = json.to_string();

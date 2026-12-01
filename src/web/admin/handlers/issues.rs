@@ -71,10 +71,7 @@ fn proxied_image_url(url: &str) -> String {
         .map_or_else(|| url.to_owned(), |id| format!("/github-assets/{id}"))
 }
 
-pub async fn github_image(
-    State(state): State<AdminState>,
-    Path(id): Path<Uuid>,
-) -> Result<Response> {
+pub async fn github_image(State(state): State<AdminState>, Path(id): Path<Uuid>) -> Result<Response> {
     let (content_type, bytes) = state.github.issue_image(id).await?;
 
     Ok((
@@ -116,10 +113,8 @@ mod markdown_tests {
             format!("/github-assets/{id}")
         );
         assert!(
-            render_issue_description(&format!(
-                "![x](https://github.com/user-attachments/assets/{id})"
-            ))
-            .contains(&format!("src=\"/github-assets/{id}\""))
+            render_issue_description(&format!("![x](https://github.com/user-attachments/assets/{id})"))
+                .contains(&format!("src=\"/github-assets/{id}\""))
         );
 
         for url in [
@@ -143,9 +138,7 @@ mod markdown_tests {
         assert!(html.contains("<code>frame</code>"));
         assert!(html.contains("type=\"checkbox\""));
         assert!(html.contains("&lt;script&gt;"));
-        assert!(
-            !render_issue_description("[bad](javascript:alert(1))").contains("href=\"javascript:")
-        );
+        assert!(!render_issue_description("[bad](javascript:alert(1))").contains("href=\"javascript:"));
     }
 
     #[test]
@@ -168,10 +161,7 @@ pub async fn index(
     Extension(session): Extension<Session>,
     Query(filters): Query<IssueFilters>,
 ) -> Result<TemplateResponse<IssuesTemplate>> {
-    let (list, counts) = tokio::try_join!(
-        load_issue_list(&state, &filters),
-        state.database.issue_state_counts(),
-    )?;
+    let (list, counts) = tokio::try_join!(load_issue_list(&state, &filters), state.database.issue_state_counts(),)?;
     let filter_bar = FilterBar::new(
         "Filter by issue status",
         "/issues",
@@ -211,17 +201,12 @@ pub async fn list(
 }
 
 async fn load_issue_list(state: &AdminState, filters: &IssueFilters) -> Result<IssueListTemplate> {
-    let issues = state
-        .database
-        .list_issues(&IssueSearch::parse(&filters.q)?)
-        .await?;
+    let issues = state.database.list_issues(&IssueSearch::parse(&filters.q)?).await?;
 
     Ok(IssueListTemplate { issues })
 }
 
-pub async fn search_completions(
-    Query(parameters): Query<CompletionQuery>,
-) -> Result<Json<CompletionResponse>> {
+pub async fn search_completions(Query(parameters): Query<CompletionQuery>) -> Result<Json<CompletionResponse>> {
     let token = parameters.token.trim();
     if token.len() > 128 {
         return Err(AppError::InvalidRequest("Search token is too long"));
@@ -303,8 +288,7 @@ pub async fn create_from_report(
     let access_token = session.github_access_token(&state)?;
     let description = if form.description.contains(SCREENSHOT_PLACEHOLDER) {
         // Upload before creating the issue, so that a failure leaves nothing half done.
-        let screenshot_url =
-            upload_screenshot(&state, &configuration.github.repository, &details).await?;
+        let screenshot_url = upload_screenshot(&state, &configuration.github.repository, &details).await?;
         embed_screenshot(&form.description, &screenshot_url)
     } else {
         form.description
@@ -348,15 +332,10 @@ pub async fn create_from_report(
     Ok(Redirect::to(&format!("/issues/{}", assignment.issue_id)))
 }
 
-async fn upload_screenshot(
-    state: &AdminState,
-    repository: &str,
-    details: &ReportDetails,
-) -> Result<String> {
-    let screenshot =
-        screenshot_attachment(&details.attachments).ok_or(AppError::InvalidRequest(
-            "This report has no screenshot. Remove {screenshot} from the description.",
-        ))?;
+async fn upload_screenshot(state: &AdminState, repository: &str, details: &ReportDetails) -> Result<String> {
+    let screenshot = screenshot_attachment(&details.attachments).ok_or(AppError::InvalidRequest(
+        "This report has no screenshot. Remove {screenshot} from the description.",
+    ))?;
     let bytes = state.attachments.read(&screenshot.storage_key).await?;
 
     state
@@ -524,9 +503,7 @@ pub async fn create_replacement(
         .await?
         .ok_or(AppError::NotFound("Issue not found"))?;
     if !details.issue.github_state.is_unreachable() {
-        return Err(AppError::Conflict(
-            "Current GitHub issue is still available",
-        ));
+        return Err(AppError::Conflict("Current GitHub issue is still available"));
     }
 
     let configuration = state.database.configuration().await?;
@@ -564,8 +541,7 @@ pub async fn create_replacement(
 }
 
 fn issue_number_from_url(url: &str, repository: &str) -> Result<i64> {
-    let url = reqwest::Url::parse(url)
-        .map_err(|_| AppError::InvalidRequest("Enter a GitHub issue URL"))?;
+    let url = reqwest::Url::parse(url).map_err(|_| AppError::InvalidRequest("Enter a GitHub issue URL"))?;
     if url.scheme() != "https" || url.host_str() != Some("github.com") {
         return Err(AppError::InvalidRequest("Enter a GitHub issue URL"));
     }
@@ -578,9 +554,7 @@ fn issue_number_from_url(url: &str, repository: &str) -> Result<i64> {
         || !format!("{}/{}", segments[0], segments[1]).eq_ignore_ascii_case(repository)
         || segments[2] != "issues"
     {
-        return Err(AppError::InvalidRequest(
-            "Issue is not in the configured repository",
-        ));
+        return Err(AppError::InvalidRequest("Issue is not in the configured repository"));
     }
 
     let number = segments[3]

@@ -41,22 +41,14 @@ pub fn propose_issue(details: &ReportDetails) -> IssueProposal {
         "Ladybird version",
         safe_value(&details.report.client_version, 100),
     );
-    add_detail(
-        &mut description,
-        "Build",
-        safe_value(&details.report.build, 100),
-    );
+    add_detail(&mut description, "Build", safe_value(&details.report.build, 100));
     add_detail(&mut description, "Platform", platform);
     add_detail(
         &mut description,
         "Architecture",
         field_value(details, "architecture", 40),
     );
-    add_detail(
-        &mut description,
-        "Signal",
-        field_value(details, "signal", 40),
-    );
+    add_detail(&mut description, "Signal", field_value(details, "signal", 40));
 
     if let Some(page_url) = page_url(details) {
         description.push_str(&format!("- Page URL: `{page_url}`\n"));

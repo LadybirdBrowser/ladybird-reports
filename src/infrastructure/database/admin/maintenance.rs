@@ -26,11 +26,10 @@ impl AdminDatabase {
             .execute(&mut *transaction)
             .await?
             .rows_affected();
-        let oauth_states_deleted =
-            sqlx::query("DELETE FROM oauth_states WHERE expires_at <= now()")
-                .execute(&mut *transaction)
-                .await?
-                .rows_affected();
+        let oauth_states_deleted = sqlx::query("DELETE FROM oauth_states WHERE expires_at <= now()")
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
 
         let submission_sources_deleted = sqlx::query(
             "UPDATE reports
@@ -64,11 +63,10 @@ impl AdminDatabase {
         .await?
         .rows_affected();
 
-        let report_shares_deleted =
-            sqlx::query("DELETE FROM report_shares WHERE expires_at <= now()")
-                .execute(&mut *transaction)
-                .await?
-                .rows_affected();
+        let report_shares_deleted = sqlx::query("DELETE FROM report_shares WHERE expires_at <= now()")
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
 
         sqlx::query(
             "UPDATE reports

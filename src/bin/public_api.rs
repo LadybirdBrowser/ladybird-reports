@@ -19,15 +19,12 @@ async fn main() {
 }
 
 async fn run() -> Result<()> {
-    let database =
-        IngestDatabase::connect(&required_environment("REPORTING_DATABASE_URL")?).await?;
+    let database = IngestDatabase::connect(&required_environment("REPORTING_DATABASE_URL")?).await?;
     let configuration_listener = database.start_configuration_cache().await?;
-    let attachments = FileAttachmentStore::open(
-        std::env::var("ATTACHMENT_ROOT").unwrap_or_else(|_| "./data/attachments".into()),
-    )
-    .await?;
-    let ingestion =
-        ReportIngestionService::new(database.clone(), attachments, read_secret("POW_HMAC_KEY")?);
+    let attachments =
+        FileAttachmentStore::open(std::env::var("ATTACHMENT_ROOT").unwrap_or_else(|_| "./data/attachments".into()))
+            .await?;
+    let ingestion = ReportIngestionService::new(database.clone(), attachments, read_secret("POW_HMAC_KEY")?);
 
     ingestion.recover_pending_storage().await?;
 

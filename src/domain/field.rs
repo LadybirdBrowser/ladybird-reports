@@ -52,8 +52,7 @@ impl FieldKind {
         self == submitted
             || matches!(
                 (self, submitted),
-                (FieldKind::StackTrace, FieldKind::Multiline)
-                    | (FieldKind::Url | FieldKind::CommitId, FieldKind::Text)
+                (FieldKind::StackTrace, FieldKind::Multiline) | (FieldKind::Url | FieldKind::CommitId, FieldKind::Text)
             )
     }
 }
@@ -97,13 +96,9 @@ impl FieldValue {
             Self::Number(value) => value.clone().into(),
             Self::Boolean(value) => (*value).into(),
             Self::Attachment(value) => value.as_str().into(),
-            Self::PlatformFeatures(features) => serde_json::Value::Array(
-                features
-                    .iter()
-                    .cloned()
-                    .map(serde_json::Value::Object)
-                    .collect(),
-            ),
+            Self::PlatformFeatures(features) => {
+                serde_json::Value::Array(features.iter().cloned().map(serde_json::Value::Object).collect())
+            }
         }
     }
 }
@@ -168,9 +163,7 @@ fn validate_platform_features(
 ) -> Result<()> {
     let size = serde_json::to_vec(features).map_or(usize::MAX, |bytes| bytes.len());
     if size > limits.multiline_text_bytes {
-        return Err(AppError::InvalidRequest(
-            "Platform features field is too large",
-        ));
+        return Err(AppError::InvalidRequest("Platform features field is too large"));
     }
 
     let names_itself = |feature: &serde_json::Map<String, serde_json::Value>| {
@@ -179,9 +172,7 @@ fn validate_platform_features(
             .all(|key| feature.get(*key).is_some_and(serde_json::Value::is_string))
     };
     if !features.iter().all(names_itself) {
-        return Err(AppError::InvalidRequest(
-            "Platform feature lacks its id or state",
-        ));
+        return Err(AppError::InvalidRequest("Platform feature lacks its id or state"));
     }
 
     Ok(())
@@ -243,10 +234,7 @@ mod tests {
                 position: 0,
             },
         )]);
-        let field = |key: &str, value| DiagnosticField {
-            key: key.into(),
-            value,
-        };
+        let field = |key: &str, value| DiagnosticField { key: key.into(), value };
         let fields = [
             field("a-stack", FieldValue::Multiline("defined".into())),
             field("typed", FieldValue::StackTrace("typed".into())),
@@ -305,16 +293,9 @@ mod tests {
         )])
     }
 
-    fn validate_one(
-        key: &str,
-        value: FieldValue,
-        definitions: &HashMap<String, FieldDefinition>,
-    ) -> Result<()> {
+    fn validate_one(key: &str, value: FieldValue, definitions: &HashMap<String, FieldDefinition>) -> Result<()> {
         validate_fields(
-            &[DiagnosticField {
-                key: key.into(),
-                value,
-            }],
+            &[DiagnosticField { key: key.into(), value }],
             &HashSet::new(),
             definitions,
             &IngestionLimits::default(),
@@ -324,10 +305,7 @@ mod tests {
     #[test]
     fn platform_features_need_an_id_and_state_and_keep_other_keys() {
         let features = |value: serde_json::Value| -> FieldValue {
-            serde_json::from_value(
-                serde_json::json!({ "type": "platform_features", "value": value }),
-            )
-            .unwrap()
+            serde_json::from_value(serde_json::json!({ "type": "platform_features", "value": value })).unwrap()
         };
         let definitions = definitions_for("platform_features", FieldKind::PlatformFeatures);
 
@@ -350,14 +328,7 @@ mod tests {
             }))
             .is_err()
         );
-        assert!(
-            validate_one(
-                "platform_features",
-                FieldValue::Multiline("[]".into()),
-                &definitions
-            )
-            .is_err()
-        );
+        assert!(validate_one("platform_features", FieldValue::Multiline("[]".into()), &definitions).is_err());
     }
 
     #[test]

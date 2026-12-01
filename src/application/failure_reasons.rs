@@ -3,25 +3,15 @@ use crate::{
     infrastructure::{attachments::FileAttachmentStore, database::AdminDatabase},
 };
 
-const FAILURE_PREFIXES: [&str; 3] = [
-    "Verification failed: ",
-    "Assertion failed: ",
-    "Rust panic: ",
-];
+const FAILURE_PREFIXES: [&str; 3] = ["Verification failed: ", "Assertion failed: ", "Rust panic: "];
 
 pub fn failure_reason_from_diagnostics(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let header = text
-        .split("\nNative stack (binary build ID, object address):")
-        .next()?;
+    let header = text.split("\nNative stack (binary build ID, object address):").next()?;
 
     header.lines().find_map(|line| {
         let line = line.trim_end_matches('\r');
-        if line.len() > 4096
-            || !FAILURE_PREFIXES
-                .iter()
-                .any(|prefix| line.starts_with(prefix))
-        {
+        if line.len() > 4096 || !FAILURE_PREFIXES.iter().any(|prefix| line.starts_with(prefix)) {
             return None;
         }
 
@@ -48,10 +38,7 @@ fn sanitize_location(location: &str) -> &str {
     location.rsplit(['/', '\\']).next().unwrap_or(location)
 }
 
-pub async fn backfill_failure_reasons(
-    database: &AdminDatabase,
-    attachments: &FileAttachmentStore,
-) -> Result<usize> {
+pub async fn backfill_failure_reasons(database: &AdminDatabase, attachments: &FileAttachmentStore) -> Result<usize> {
     let pending = database.pending_failure_reasons().await?;
 
     for attachment in &pending {
@@ -66,9 +53,7 @@ pub async fn backfill_failure_reasons(
                 None
             }
         };
-        database
-            .finish_failure_reason(attachment, reason.as_deref())
-            .await?;
+        database.finish_failure_reason(attachment, reason.as_deref()).await?;
     }
 
     Ok(pending.len())
@@ -86,18 +71,14 @@ mod tests {
 
         assert_eq!(
             failure_reason_from_diagnostics(diagnostic).as_deref(),
-            Some(
-                "Verification failed: false at Libraries/LibMedia/FFmpeg/FFmpegVideoDecoder.cpp:235"
-            )
+            Some("Verification failed: false at Libraries/LibMedia/FFmpeg/FFmpegVideoDecoder.cpp:235")
         );
     }
 
     #[test]
     fn unrelated_diagnostics_have_no_failure_reason() {
         assert_eq!(
-            failure_reason_from_diagnostics(
-                b"Ladybird crash report, format 1\nProcess: WebContent\n"
-            ),
+            failure_reason_from_diagnostics(b"Ladybird crash report, format 1\nProcess: WebContent\n"),
             None
         );
     }

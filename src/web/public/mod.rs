@@ -11,8 +11,7 @@ use axum::{
 };
 
 use crate::{
-    application::ReportIngestionService, domain::HARD_MAX_BODY_BYTES,
-    infrastructure::database::IngestDatabase,
+    application::ReportIngestionService, domain::HARD_MAX_BODY_BYTES, infrastructure::database::IngestDatabase,
 };
 
 #[derive(Clone)]

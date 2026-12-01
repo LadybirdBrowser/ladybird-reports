@@ -36,10 +36,7 @@ pub fn generate_report_title(input: ReportTitleInput<'_>) -> String {
         let title = format!("{kind}: {location}");
         let room = MAX_TITLE_CHARACTERS.saturating_sub(title.chars().count() + " · ".len());
 
-        return match input
-            .failure_reason
-            .and_then(|reason| failed_expression(reason, room))
-        {
+        return match input.failure_reason.and_then(|reason| failed_expression(reason, room)) {
             Some(expression) => format!("{title} · {expression}"),
             None => title,
         };
@@ -55,18 +52,13 @@ pub fn generate_report_title(input: ReportTitleInput<'_>) -> String {
     }
 
     if let Some(stack) = input.stack_trace {
-        let excerpt = stack
-            .chars()
-            .take(REPORT_TITLE_STACK_CHARACTERS)
-            .collect::<String>();
+        let excerpt = stack.chars().take(REPORT_TITLE_STACK_CHARACTERS).collect::<String>();
         let parsed = parse_stack_trace(&excerpt);
         if let Some(name) = parsed
             .rows
             .iter()
             .filter(|row| row.relevant)
-            .find_map(|row| {
-                concise_function_name(&row.symbol, MAX_TITLE_CHARACTERS - kind.len() - 2)
-            })
+            .find_map(|row| concise_function_name(&row.symbol, MAX_TITLE_CHARACTERS - kind.len() - 2))
         {
             return format!("{kind}: {name}");
         }
@@ -175,10 +167,7 @@ fn failed_expression(reason: &str, room: usize) -> Option<String> {
         return Some(expression.to_owned());
     }
 
-    let mut shortened = expression
-        .chars()
-        .take(maximum_characters - 1)
-        .collect::<String>();
+    let mut shortened = expression.chars().take(maximum_characters - 1).collect::<String>();
     shortened.truncate(shortened.trim_end().len());
     shortened.push('…');
     Some(shortened)
@@ -206,9 +195,8 @@ fn source_location_from_failure(reason: &str) -> Option<String> {
     let mut segments = path.rsplit('/');
     let file = segments.next()?;
     let is_plain = |name: &str| {
-        name.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
-        })
+        name.chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-'))
     };
     if ![".cpp", ".h", ".mm", ".rs", ".c"]
         .iter()
@@ -305,8 +293,7 @@ fn safe_context(value: &str, maximum_characters: usize) -> Option<String> {
     let value = value.trim();
     if value.is_empty()
         || !value.chars().all(|character| {
-            character.is_alphanumeric()
-                || matches!(character, ' ' | '.' | '_' | '-' | '+' | '(' | ')')
+            character.is_alphanumeric() || matches!(character, ' ' | '.' | '_' | '-' | '+' | '(' | ')')
         })
     {
         return None;
@@ -325,9 +312,7 @@ mod tests {
             style: TitleStyle::Report,
             url: None,
             client_version: "1.0",
-            failure_reason: Some(
-                "Verification failed: false at Libraries/LibMedia/FFmpeg/FFmpegVideoDecoder.cpp:235",
-            ),
+            failure_reason: Some("Verification failed: false at Libraries/LibMedia/FFmpeg/FFmpegVideoDecoder.cpp:235"),
             stack_trace: Some("#0 0x123 Media::FFmpeg::FFmpegVideoDecoder::take_next_output()"),
             process: Some("WebContent"),
             platform: Some("macOS"),
@@ -346,10 +331,7 @@ mod tests {
             platform: Some("macOS"),
             signal: None,
         });
-        assert_eq!(
-            fallback,
-            "Crash: FFmpeg::FFmpegVideoDecoder::take_next_output"
-        );
+        assert_eq!(fallback, "Crash: FFmpeg::FFmpegVideoDecoder::take_next_output");
     }
 
     fn title_for_failure(reason: &str) -> String {
@@ -375,15 +357,9 @@ mod tests {
             "Crash: LibIPC/Message.cpp:49 · m_data.size() <= MAX_MESSAGE_PAYLOAD_SIZE"
         );
 
-        let long = format!(
-            "Verification failed: {} at Libraries/Foo.cpp:1",
-            "a_b + ".repeat(20)
-        );
+        let long = format!("Verification failed: {} at Libraries/Foo.cpp:1", "a_b + ".repeat(20));
         let title = title_for_failure(&long);
-        assert!(
-            title.starts_with("Crash: Libraries/Foo.cpp:1 · a_b + a_b"),
-            "{title}"
-        );
+        assert!(title.starts_with("Crash: Libraries/Foo.cpp:1 · a_b + a_b"), "{title}");
         assert!(title.ends_with('…'), "{title}");
         assert!(title.chars().count() <= MAX_TITLE_CHARACTERS);
     }
@@ -430,11 +406,7 @@ mod tests {
             "Verification failed: http://example.test at Libraries/Foo.cpp:1",
             "Something else: a <= b at Libraries/Foo.cpp:1",
         ] {
-            assert_eq!(
-                title_for_failure(reason),
-                "Crash: Libraries/Foo.cpp:1",
-                "{reason}"
-            );
+            assert_eq!(title_for_failure(reason), "Crash: Libraries/Foo.cpp:1", "{reason}");
         }
     }
 
@@ -454,10 +426,7 @@ mod tests {
             signal: None,
         });
 
-        assert_eq!(
-            title,
-            "Crash: WebContent::ConnectionFromClient::debug_request"
-        );
+        assert_eq!(title, "Crash: WebContent::ConnectionFromClient::debug_request");
         assert!(title.chars().count() <= MAX_TITLE_CHARACTERS);
     }
 
@@ -507,10 +476,7 @@ mod tests {
             platform: None,
             signal: None,
         });
-        assert_eq!(
-            title,
-            "Web compatibility report · Ladybird Nightly 2026.09.17"
-        );
+        assert_eq!(title, "Web compatibility report · Ladybird Nightly 2026.09.17");
     }
 
     #[test]
@@ -578,10 +544,7 @@ mod tests {
             ),
             "Crash report · WebContent · macOS · SIGTRAP"
         );
-        assert_eq!(
-            title_with_signal(None, None),
-            "Crash report · WebContent · macOS"
-        );
+        assert_eq!(title_with_signal(None, None), "Crash report · WebContent · macOS");
     }
 
     #[test]
@@ -597,14 +560,7 @@ mod tests {
 
     #[test]
     fn title_ignores_a_signal_that_is_not_a_plain_name() {
-        for signal in [
-            "",
-            " ",
-            "(11)",
-            "SIG<script>",
-            "https://example.test/",
-            "SIG/SEGV",
-        ] {
+        for signal in ["", " ", "(11)", "SIG<script>", "https://example.test/", "SIG/SEGV"] {
             assert_eq!(
                 title_with_signal(Some(signal), None),
                 "Crash report · WebContent · macOS",
@@ -696,11 +652,7 @@ mod tests {
                 "Web compatibility report · macOS",
                 "{url:?}"
             );
-            assert_eq!(
-                web_compat_title(TitleStyle::Issue, url),
-                "Web compat: macOS",
-                "{url:?}"
-            );
+            assert_eq!(web_compat_title(TitleStyle::Issue, url), "Web compat: macOS", "{url:?}");
         }
     }
 

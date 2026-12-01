@@ -61,16 +61,9 @@ pub async fn create(
 }
 
 /// The report of a link, as YAML.
-pub async fn shared_report(
-    State(state): State<AdminState>,
-    Path(token): Path<String>,
-) -> Result<Response> {
+pub async fn shared_report(State(state): State<AdminState>, Path(token): Path<String>) -> Result<Response> {
     let (access, report_id) = open(&state, &token).await?;
-    let details = state
-        .database
-        .report_details(report_id)
-        .await?
-        .ok_or_else(not_found)?;
+    let details = state.database.report_details(report_id).await?.ok_or_else(not_found)?;
     let issue = match details.report.issue_id {
         Some(issue_id) => state.database.find_issue(issue_id).await?,
         None => None,
@@ -85,11 +78,7 @@ pub async fn shared_report(
     )?;
 
     // Not compressed: the document holds the address of the link next to text that the reporter chose.
-    Ok((
-        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        document,
-    )
-        .into_response())
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], document).into_response())
 }
 
 /// An attachment of the report of a link.
@@ -98,11 +87,7 @@ pub async fn shared_attachment(
     Path((token, attachment_id)): Path<(String, AttachmentId)>,
 ) -> Result<Response> {
     let (_, report_id) = open(&state, &token).await?;
-    let details = state
-        .database
-        .report_details(report_id)
-        .await?
-        .ok_or_else(not_found)?;
+    let details = state.database.report_details(report_id).await?.ok_or_else(not_found)?;
     let attachment = details
         .attachments
         .iter()
@@ -113,10 +98,7 @@ pub async fn shared_attachment(
 }
 
 /// Looks a token up and counts the use. Whatever is wrong with the link, the answer is the same.
-async fn open(
-    state: &AdminState,
-    token: &str,
-) -> Result<(chrono::DateTime<chrono::Utc>, ReportId)> {
+async fn open(state: &AdminState, token: &str) -> Result<(chrono::DateTime<chrono::Utc>, ReportId)> {
     if !within_request_budget() {
         return Err(AppError::RateLimited);
     }

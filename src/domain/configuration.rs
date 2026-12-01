@@ -742,9 +742,7 @@ impl RuntimeConfiguration {
         ];
 
         if values.iter().any(|value| !(1..=100_000).contains(value)) {
-            return Err(AppError::InvalidRequest(
-                "Rate limits must be between 1 and 100000",
-            ));
+            return Err(AppError::InvalidRequest("Rate limits must be between 1 and 100000"));
         }
 
         Ok(())
@@ -818,17 +816,12 @@ impl RuntimeConfiguration {
             || !(256..=3_500).contains(&discord.stack_trace_characters);
 
         if invalid_limits {
-            return Err(AppError::InvalidRequest(
-                "Invalid Discord notification settings",
-            ));
+            return Err(AppError::InvalidRequest("Invalid Discord notification settings"));
         }
 
-        for webhook_url in [
-            &discord.webhook_urls.crash,
-            &discord.webhook_urls.web_compat,
-        ]
-        .into_iter()
-        .flatten()
+        for webhook_url in [&discord.webhook_urls.crash, &discord.webhook_urls.web_compat]
+            .into_iter()
+            .flatten()
         {
             validate_discord_webhook_url(webhook_url)?;
         }
@@ -838,8 +831,7 @@ impl RuntimeConfiguration {
 }
 
 fn validate_discord_webhook_url(webhook_url: &str) -> Result<()> {
-    let url = reqwest::Url::parse(webhook_url)
-        .map_err(|_| AppError::InvalidRequest("Invalid Discord webhook URL"))?;
+    let url = reqwest::Url::parse(webhook_url).map_err(|_| AppError::InvalidRequest("Invalid Discord webhook URL"))?;
     let valid_host = matches!(url.host_str(), Some("discord.com" | "discordapp.com"));
     let path_segments = url.path_segments().map(Iterator::collect::<Vec<_>>);
     let valid_path = matches!(
@@ -903,8 +895,8 @@ mod tests {
 
     #[test]
     fn every_runtime_setting_has_contextual_help() {
-        let configuration = serde_json::to_value(RuntimeConfiguration::default())
-            .expect("serialize default runtime configuration");
+        let configuration =
+            serde_json::to_value(RuntimeConfiguration::default()).expect("serialize default runtime configuration");
         let mut configuration_paths = BTreeSet::new();
         collect_leaf_paths(&configuration, "", &mut configuration_paths);
 
@@ -920,10 +912,7 @@ mod tests {
     fn github_labels_follow_the_kind_of_report_and_are_validated() {
         let labels = GithubIssueLabels::default();
         assert_eq!(labels.for_kind(ReportKind::Crash), ["crash"]);
-        assert_eq!(
-            labels.for_kind(ReportKind::WebCompat),
-            ["web compatibility"]
-        );
+        assert_eq!(labels.for_kind(ReportKind::WebCompat), ["web compatibility"]);
 
         let mut configuration = RuntimeConfiguration::default();
         configuration.github.labels.crash = Vec::new();
@@ -951,8 +940,7 @@ mod tests {
             .expect("github settings")
             .remove("labels");
 
-        let configuration: RuntimeConfiguration =
-            serde_json::from_value(stored).expect("deserialize");
+        let configuration: RuntimeConfiguration = serde_json::from_value(stored).expect("deserialize");
         assert_eq!(configuration.github.labels.crash, ["crash"]);
     }
 
@@ -1000,17 +988,14 @@ mod tests {
 
         let stored = serde_json::to_value(&configuration).expect("serialize configuration");
 
-        assert_eq!(
-            stored["trusted_proxies"],
-            serde_json::json!(["coolify-proxy"])
-        );
+        assert_eq!(stored["trusted_proxies"], serde_json::json!(["coolify-proxy"]));
         assert!(stored.get("trusted_networks").is_none());
     }
 
     #[test]
     fn audit_settings_default_when_absent_and_are_bounded() {
-        let mut stored = serde_json::to_value(RuntimeConfiguration::default())
-            .expect("serialize default runtime configuration");
+        let mut stored =
+            serde_json::to_value(RuntimeConfiguration::default()).expect("serialize default runtime configuration");
         let stored = stored.as_object_mut().expect("configuration is an object");
 
         // Configuration stored before the audit group existed.
@@ -1050,13 +1035,7 @@ mod tests {
             assert_eq!(configuration.validate().is_ok(), valid, "{seconds} seconds");
         }
 
-        for (days, valid) in [
-            (29, false),
-            (30, true),
-            (3_650, true),
-            (36_500, true),
-            (36_501, false),
-        ] {
+        for (days, valid) in [(29, false), (30, true), (3_650, true), (36_500, true), (36_501, false)] {
             let configuration = RuntimeConfiguration {
                 audit: AuditConfiguration {
                     retention_days: days,
@@ -1088,10 +1067,8 @@ mod tests {
         }
 
         let mut configuration = RuntimeConfiguration::default();
-        configuration.discord.webhook_urls.crash =
-            Some("https://discord.com/api/webhooks/123/token".into());
-        configuration.discord.webhook_urls.web_compat =
-            Some("https://discord.com/api/webhooks/456/other".into());
+        configuration.discord.webhook_urls.crash = Some("https://discord.com/api/webhooks/123/token".into());
+        configuration.discord.webhook_urls.web_compat = Some("https://discord.com/api/webhooks/456/other".into());
         assert!(configuration.validate().is_ok());
     }
 
@@ -1105,10 +1082,7 @@ mod tests {
         assert_eq!(discord.webhook_url(ReportKind::Crash), None);
 
         discord.webhook_urls.crash = Some("https://discord.com/api/webhooks/2/b".into());
-        assert_eq!(
-            discord.announced_kinds(),
-            [ReportKind::Crash, ReportKind::WebCompat]
-        );
+        assert_eq!(discord.announced_kinds(), [ReportKind::Crash, ReportKind::WebCompat]);
         assert_eq!(
             discord.webhook_url(ReportKind::Crash),
             Some("https://discord.com/api/webhooks/2/b")

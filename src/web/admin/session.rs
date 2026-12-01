@@ -34,9 +34,7 @@ impl Session {
         let expected_digest = Sha256::digest(self.csrf_token.as_bytes());
 
         if !bool::from(submitted_digest.ct_eq(&expected_digest)) {
-            return Err(crate::error::AppError::PermissionDenied(
-                "Invalid form token",
-            ));
+            return Err(crate::error::AppError::PermissionDenied("Invalid form token"));
         }
 
         Ok(())
@@ -47,11 +45,7 @@ impl Session {
     }
 }
 
-pub async fn require_session(
-    State(state): State<AdminState>,
-    mut request: Request,
-    next: Next,
-) -> Result<Response> {
+pub async fn require_session(State(state): State<AdminState>, mut request: Request, next: Next) -> Result<Response> {
     let Some(session_token) = cookie_from_headers(request.headers(), "session") else {
         return Ok(redirect_to_login(request.method(), request.uri()));
     };
@@ -72,9 +66,7 @@ pub async fn require_session(
     let now = Utc::now();
     let membership_expired = now - record.membership_verified_at
         >= Duration::seconds(configuration.github.membership_recheck_seconds as i64);
-    let token_expired = record
-        .access_token_expires_at
-        .is_some_and(|expiry| expiry <= now);
+    let token_expired = record.access_token_expires_at.is_some_and(|expiry| expiry <= now);
 
     if membership_expired || token_expired {
         return Ok(redirect_to_login(request.method(), request.uri()));
@@ -103,11 +95,11 @@ pub async fn require_session(
     let mut response = next.run(request).await;
 
     if extended
-        && !response.headers().get_all(SET_COOKIE).iter().any(|cookie| {
-            cookie
-                .to_str()
-                .is_ok_and(|cookie| cookie.starts_with("session="))
-        })
+        && !response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .any(|cookie| cookie.to_str().is_ok_and(|cookie| cookie.starts_with("session=")))
     {
         let secure = configuration.admin_base_url.starts_with("https:");
         response.headers_mut().append(

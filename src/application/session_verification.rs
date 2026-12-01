@@ -20,11 +20,7 @@ const FAILED_CHECK_PAUSE: Duration = Duration::from_secs(300);
 /// old. Membership is the person's, so one check, made with their most recently used session, covers all of their
 /// sessions. A check that fails changes nothing: the session stops being accepted when its last successful check
 /// reaches the membership recheck.
-pub async fn run_session_verification(
-    database: AdminDatabase,
-    github: GithubClient,
-    cipher: SecretCipher,
-) {
+pub async fn run_session_verification(database: AdminDatabase, github: GithubClient, cipher: SecretCipher) {
     let mut failed_at = HashMap::new();
     loop {
         let delay = match sweep(&database, &github, &cipher, &mut failed_at).await {
@@ -46,14 +42,10 @@ async fn sweep(
 ) -> Result<Duration> {
     let configuration = database.configuration().await?;
     let recheck = chrono::Duration::seconds(configuration.github.membership_recheck_seconds as i64);
-    let refresh_before =
-        chrono::Duration::seconds(configuration.github.token_refresh_before_seconds as i64);
+    let refresh_before = chrono::Duration::seconds(configuration.github.token_refresh_before_seconds as i64);
 
     // Tokens first, so the checks below use fresh ones.
-    for token_hash in database
-        .sessions_with_expiring_tokens(refresh_before)
-        .await?
-    {
+    for token_hash in database.sessions_with_expiring_tokens(refresh_before).await? {
         match database
             .refresh_session_token(&token_hash, refresh_before, github, cipher)
             .await

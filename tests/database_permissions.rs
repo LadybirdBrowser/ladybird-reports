@@ -9,11 +9,10 @@ use chrono::{Duration, Utc};
 use ladybird_reports::{
     application::{ReportIngestionService, run_stack_indexer},
     domain::{
-        AttachmentManifest, AttachmentMediaType, AuditAction, DiagnosticField, FieldKind,
-        FieldValue, GithubLinkState, GithubSyncSource, IssueId, IssueReportAction, IssueSearch,
-        IssueState, ReportFix, ReportFixKind, ReportId, ReportKind, ReportManifest, ReportState,
-        ReportStateAction, STACK_SIGNATURE_VERSION, StorageState, SubmissionId, UploadId,
-        proof_is_valid, sha256_hex,
+        AttachmentManifest, AttachmentMediaType, AuditAction, DiagnosticField, FieldKind, FieldValue, GithubLinkState,
+        GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState, ReportFix, ReportFixKind, ReportId,
+        ReportKind, ReportManifest, ReportState, ReportStateAction, STACK_SIGNATURE_VERSION, StorageState,
+        SubmissionId, UploadId, proof_is_valid, sha256_hex,
     },
     infrastructure::{
         SecretCipher,
@@ -67,11 +66,10 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("connect with generated reporting role");
 
-    let reporting_configuration: serde_json::Value =
-        sqlx::query_scalar("SELECT reporting_runtime_configuration()")
-            .fetch_one(&reporting_pool)
-            .await
-            .expect("reporting role reads its runtime configuration projection");
+    let reporting_configuration: serde_json::Value = sqlx::query_scalar("SELECT reporting_runtime_configuration()")
+        .fetch_one(&reporting_pool)
+        .await
+        .expect("reporting role reads its runtime configuration projection");
     assert!(reporting_configuration.get("limits").is_some());
     assert!(reporting_configuration.get("discord").is_none());
     assert!(
@@ -216,8 +214,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     let ingest_database = IngestDatabase::connect(&reporting_url)
         .await
         .expect("connect ingestion adapter");
-    let ingestion =
-        ReportIngestionService::new(ingest_database.clone(), attachments.clone(), [23; 32]);
+    let ingestion = ReportIngestionService::new(ingest_database.clone(), attachments.clone(), [23; 32]);
     let attachment_bytes = b"Ladybird crash report, format 1\nProcess: WebContent\n";
     let manifest = ReportManifest {
         protocol: 1,
@@ -235,9 +232,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             },
             DiagnosticField {
                 key: "stack".into(),
-                value: FieldValue::StackTrace(
-                    "#0 0x1 Web::Box::paint()\n#1 0x2 Web::paint()".into(),
-                ),
+                value: FieldValue::StackTrace("#0 0x1 Web::Box::paint()\n#1 0x2 Web::paint()".into()),
             },
             DiagnosticField {
                 key: "platform_features".into(),
@@ -280,9 +275,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     )
     .expect("decode challenge response");
     let token = challenge["token"].as_str().expect("challenge token");
-    let expected_work = challenge["expected_work"]
-        .as_u64()
-        .expect("challenge work factor");
+    let expected_work = challenge["expected_work"].as_u64().expect("challenge work factor");
     let nonce = (0..u64::MAX)
         .find(|nonce| proof_is_valid(token, *nonce, expected_work))
         .expect("find proof nonce");
@@ -307,10 +300,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     let report_request = Request::builder()
         .method("POST")
         .uri("/api/v1/reports")
-        .header(
-            CONTENT_TYPE,
-            format!("multipart/form-data; boundary={boundary}"),
-        )
+        .header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
         .header("x-ladybird-challenge", token)
         .header("x-ladybird-nonce", nonce)
         .extension(peer)
@@ -368,10 +358,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .find(|field| field.key == "platform_features")
         .expect("platform features are stored");
     assert_eq!(platform_features.kind, FieldKind::PlatformFeatures);
-    assert_eq!(
-        platform_features.current_kind,
-        Some(FieldKind::PlatformFeatures)
-    );
+    assert_eq!(platform_features.current_kind, Some(FieldKind::PlatformFeatures));
     assert_eq!(platform_features.value[0]["added_later"], true);
     assert_eq!(report.attachments.len(), 1);
     let stored_attachment = &report.attachments[0];
@@ -387,31 +374,24 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         attachment_bytes
     );
     // Text is stored compressed, while the size and digest on record are those of what was uploaded.
-    let on_disk = std::fs::read(attachments.root().join(&stored_attachment.storage_key))
-        .expect("read stored attachment file");
+    let on_disk =
+        std::fs::read(attachments.root().join(&stored_attachment.storage_key)).expect("read stored attachment file");
     assert!(on_disk.starts_with(&[0x1f, 0x8b]), "stored as gzip");
     assert_ne!(on_disk, attachment_bytes);
     assert_eq!(stored_attachment.size, attachment_bytes.len() as i64);
-    let recorded_digest: String =
-        sqlx::query_scalar("SELECT sha256 FROM attachments WHERE id = $1")
-            .bind(stored_attachment.id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read attachment digest");
+    let recorded_digest: String = sqlx::query_scalar("SELECT sha256 FROM attachments WHERE id = $1")
+        .bind(stored_attachment.id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read attachment digest");
     assert_eq!(recorded_digest, sha256_hex(attachment_bytes));
-    let client_reference: String =
-        sqlx::query_scalar("SELECT client_reference FROM attachments WHERE id = $1")
-            .bind(stored_attachment.id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read attachment reference");
+    let client_reference: String = sqlx::query_scalar("SELECT client_reference FROM attachments WHERE id = $1")
+        .bind(stored_attachment.id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read attachment reference");
     assert_eq!(client_reference, "diagnostics");
-    assert!(
-        report
-            .fields
-            .iter()
-            .any(|field| !field.recognized_at_submission)
-    );
+    assert!(report.fields.iter().any(|field| !field.recognized_at_submission));
     assert!(report.report.has_submission_source);
     assert!(!report.report.submission_source_is_blocked);
     assert!(report.report.expires_at.is_some());
@@ -447,20 +427,18 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert!(!unmatched().await);
 
     // The accept_report SQL function spells this action out as text.
-    let submitted_events: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_events WHERE action = $1 AND entity_id = $2",
-    )
-    .bind(AuditAction::ReportSubmitted)
-    .bind(report.report.id.0)
-    .fetch_one(&admin_pool)
-    .await
-    .expect("count report submission audit events");
+    let submitted_events: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE action = $1 AND entity_id = $2")
+            .bind(AuditAction::ReportSubmitted)
+            .bind(report.report.id.0)
+            .fetch_one(&admin_pool)
+            .await
+            .expect("count report submission audit events");
     assert_eq!(submitted_events, 1);
 
     // Becoming ready announces the report to the stack indexer; changing a field definition announces that any report
     // may need another look.
-    wait_for_stack_index_notification(&mut stack_index_listener, &report.report.id.to_string())
-        .await;
+    wait_for_stack_index_notification(&mut stack_index_listener, &report.report.id.to_string()).await;
     sqlx::query("UPDATE field_definitions SET kind = kind WHERE key = 'stack'")
         .execute(&admin_pool)
         .await
@@ -470,28 +448,13 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     // Each text enum mirrors a CHECK constraint; they must list the same values.
     assert_constraint_values(&admin_pool, "reports_state_valid", ReportState::ALL).await;
     assert_constraint_values(&admin_pool, "issues_state_valid", IssueState::ALL).await;
-    assert_constraint_values(
-        &admin_pool,
-        "issues_github_state_check",
-        GithubLinkState::ALL,
-    )
-    .await;
-    assert_constraint_values(
-        &admin_pool,
-        "reports_storage_state_check",
-        StorageState::ALL,
-    )
-    .await;
+    assert_constraint_values(&admin_pool, "issues_github_state_check", GithubLinkState::ALL).await;
+    assert_constraint_values(&admin_pool, "reports_storage_state_check", StorageState::ALL).await;
     assert_constraint_values(&admin_pool, "reports_kind_check", ReportKind::ALL).await;
     assert_constraint_values(&admin_pool, "reports_fix_kind_valid", ReportFixKind::ALL).await;
     assert_constraint_values(&admin_pool, "report_fields_kind_check", FieldKind::ALL).await;
     assert_constraint_values(&admin_pool, "field_definitions_kind_check", FieldKind::ALL).await;
-    assert!(
-        report
-            .events
-            .iter()
-            .any(|event| event.action == "report.submitted")
-    );
+    assert!(report.events.iter().any(|event| event.action == "report.submitted"));
 
     sqlx::query("INSERT INTO maintainers (github_id, login) VALUES (999, 'integration-test')")
         .execute(&admin_pool)
@@ -513,11 +476,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     .fetch_one(&admin_pool)
     .await
     .expect("read stored denied sign-in window");
-    assert_eq!(
-        stored_window,
-        Some(600),
-        "the migration backfills the setting"
-    );
+    assert_eq!(stored_window, Some(600), "the migration backfills the setting");
     let original_team = configuration.github.authorization_team.clone();
 
     let integration_session_hash = "9".repeat(64);
@@ -626,10 +585,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     .expect("read denied sign-in events");
     assert_eq!(
         denied,
-        vec![
-            (None, "outsider".to_owned()),
-            (None, "another-outsider".to_owned()),
-        ]
+        vec![(None, "outsider".to_owned()), (None, "another-outsider".to_owned()),]
     );
 
     sqlx::query(
@@ -644,11 +600,10 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .record_denied_sign_in(424_242, "outsider", 600)
         .await
         .expect("record denied sign-in after the window");
-    let denied_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE action = 'session.denied'")
-            .fetch_one(&admin_pool)
-            .await
-            .expect("count denied sign-in events");
+    let denied_count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE action = 'session.denied'")
+        .fetch_one(&admin_pool)
+        .await
+        .expect("count denied sign-in events");
     assert_eq!(denied_count, 3);
 
     // The window is configurable: a shorter one lets a repeat through sooner, and zero records every denial.
@@ -787,10 +742,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .oneshot(blocked_challenge_request)
         .await
         .expect("blocked challenge response");
-    assert_eq!(
-        blocked_challenge_response.status(),
-        StatusCode::TOO_MANY_REQUESTS
-    );
+    assert_eq!(blocked_challenge_response.status(), StatusCode::TOO_MANY_REQUESTS);
 
     admin_database
         .unblock_report_source(report_id, 999)
@@ -853,9 +805,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert_eq!(opened.report_id, report_id);
     assert!(
         admin_database
-            .open_report_share(&ladybird_reports::infrastructure::hash_secret(
-                "another token"
-            ))
+            .open_report_share(&ladybird_reports::infrastructure::hash_secret("another token"))
             .await
             .expect("open unknown link")
             .is_none()
@@ -881,12 +831,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .is_none()
     );
 
-    let share_actions: Vec<String> = sqlx::query_scalar(
-        "SELECT action FROM audit_events WHERE action LIKE 'report.share_%' ORDER BY id",
-    )
-    .fetch_all(&admin_pool)
-    .await
-    .expect("read share audit events");
+    let share_actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE action LIKE 'report.share_%' ORDER BY id")
+            .fetch_all(&admin_pool)
+            .await
+            .expect("read share audit events");
     assert_eq!(share_actions, ["report.share_create"]);
     admin_database
         .create_report_share(
@@ -915,20 +864,16 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("begin admin maintenance sweep");
     assert_eq!(admin_sweep.audit_events_deleted, 1);
-    let remaining: Vec<String> = sqlx::query_scalar(
-        "SELECT action FROM audit_events WHERE action LIKE 'test.%' ORDER BY action",
-    )
-    .fetch_all(&admin_pool)
-    .await
-    .expect("read the remaining audit events");
+    let remaining: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE action LIKE 'test.%' ORDER BY action")
+            .fetch_all(&admin_pool)
+            .await
+            .expect("read the remaining audit events");
     assert_eq!(remaining, ["test.recent"]);
     assert_eq!(admin_sweep.sessions_deleted, 1);
     assert_eq!(admin_sweep.oauth_states_deleted, 1);
     assert!(admin_sweep.reports_ready_for_purge.contains(&report_id));
-    assert_eq!(
-        admin_sweep.report_shares_deleted, 1,
-        "only the expired link"
-    );
+    assert_eq!(admin_sweep.report_shares_deleted, 1, "only the expired link");
 
     admin_database
         .finish_report_purge(report_id)
@@ -941,12 +886,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .expect("query purged report")
             .is_none()
     );
-    let shares_left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM report_shares WHERE report_id = $1")
-            .bind(report_id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("count links of the purged report");
+    let shares_left: i64 = sqlx::query_scalar("SELECT count(*) FROM report_shares WHERE report_id = $1")
+        .bind(report_id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("count links of the purged report");
     assert_eq!(shares_left, 0, "links go with their report");
 
     let issue_id = IssueId::new();
@@ -1125,12 +1069,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .begin_maintenance_sweep(3_650, 48, 3_650)
         .await
         .expect("sweep expired source identifiers");
-    let source_key: Option<String> =
-        sqlx::query_scalar("SELECT source_client_key FROM reports WHERE id = $1")
-            .bind(first_triage_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read expired source identifier");
+    let source_key: Option<String> = sqlx::query_scalar("SELECT source_client_key FROM reports WHERE id = $1")
+        .bind(first_triage_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read expired source identifier");
     assert!(source_key.is_none());
     let blocked_report = admin_database
         .report_details(first_triage_report)
@@ -1238,18 +1181,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("reuse issue created for the same GitHub issue");
     assert_eq!(reused_created_issue.issue_id, created_issue.issue_id);
     assert!(!reused_created_issue.created);
-    let assigned_states: Vec<String> =
-        sqlx::query_scalar("SELECT state FROM reports WHERE id = ANY($1) ORDER BY id")
-            .bind(
-                &[
-                    first_github_report,
-                    second_github_report,
-                    third_github_report,
-                ][..],
-            )
-            .fetch_all(&admin_pool)
-            .await
-            .expect("read states after GitHub issue assignments");
+    let assigned_states: Vec<String> = sqlx::query_scalar("SELECT state FROM reports WHERE id = ANY($1) ORDER BY id")
+        .bind(&[first_github_report, second_github_report, third_github_report][..])
+        .fetch_all(&admin_pool)
+        .await
+        .expect("read states after GitHub issue assignments");
     assert_eq!(assigned_states, vec!["confirmed"; 3]);
     let synchronized_issue = admin_database
         .find_issue(created_issue.issue_id)
@@ -1257,10 +1193,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("load synchronized issue")
         .expect("tracked issue exists");
     assert_eq!(synchronized_issue.title, "Renamed on GitHub");
-    assert_eq!(
-        synchronized_issue.description,
-        "Description edited on GitHub."
-    );
+    assert_eq!(synchronized_issue.description, "Description edited on GitHub.");
     let sync_audit: serde_json::Value = sqlx::query_scalar(
         "SELECT details FROM audit_events
          WHERE entity_id = $1 AND action = 'issue.sync_github'
@@ -1279,9 +1212,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("load internal issues for GitHub search results");
     assert_eq!(linked_issues.len(), 2);
     assert!(linked_issues.iter().any(|link| {
-        link.issue_id == issue_id
-            && link.github_number == 4812
-            && link.title == "Assigned integration report"
+        link.issue_id == issue_id && link.github_number == 4812 && link.title == "Assigned integration report"
     }));
 
     let active_issue_count: i64 = sqlx::query_scalar(
@@ -1305,10 +1236,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     .await
     .expect("read issue creation audit");
     assert_eq!(created_issue_audit["github_number"], 4813);
-    assert_eq!(
-        created_issue_audit["report_id"],
-        second_github_report.to_string()
-    );
+    assert_eq!(created_issue_audit["report_id"], second_github_report.to_string());
 
     let mut closed_github_issue = github_issue(4813, "New linked issue");
     closed_github_issue.state = GithubIssueState::Closed;
@@ -1321,12 +1249,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         )
         .await
         .expect("synchronize GitHub closure");
-    let resolved_at: Option<chrono::DateTime<Utc>> =
-        sqlx::query_scalar("SELECT resolved_at FROM issues WHERE id = $1")
-            .bind(created_issue.issue_id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("check synchronized issue state");
+    let resolved_at: Option<chrono::DateTime<Utc>> = sqlx::query_scalar("SELECT resolved_at FROM issues WHERE id = $1")
+        .bind(created_issue.issue_id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("check synchronized issue state");
     assert!(resolved_at.is_some());
     let resolved_state: String = sqlx::query_scalar("SELECT state FROM issues WHERE id = $1")
         .bind(created_issue.issue_id)
@@ -1339,11 +1266,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .search_issues("New linked issue")
         .await
         .expect("search for the resolved issue");
-    assert!(
-        found_issues
-            .iter()
-            .any(|issue| issue.id == created_issue.issue_id)
-    );
+    assert!(found_issues.iter().any(|issue| issue.id == created_issue.issue_id));
     admin_database
         .assign_report_to_issue(late_github_report, created_issue.issue_id, 999)
         .await
@@ -1379,12 +1302,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("detect issue transfer by stable GitHub identity");
     assert!(
         admin_database
-            .assign_report_to_github_issue(
-                &transferred_issue,
-                first_github_report,
-                "LadybirdBrowser/other",
-                999,
-            )
+            .assign_report_to_github_issue(&transferred_issue, first_github_report, "LadybirdBrowser/other", 999,)
             .await
             .is_err(),
         "transferred GitHub issue must not create a second Reports issue"
@@ -1434,30 +1352,24 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .list_issues(&IssueSearch::parse("github:4813").unwrap())
         .await
         .expect("find issue by its previous GitHub number");
-    assert!(
-        matching_issues
-            .iter()
-            .any(|issue| issue.id == created_issue.issue_id)
-    );
+    assert!(matching_issues.iter().any(|issue| issue.id == created_issue.issue_id));
 
-    let linked_before_rejection: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM reports WHERE issue_id = $1")
-            .bind(created_issue.issue_id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("count reports linked to issue before rejection");
+    let linked_before_rejection: i64 = sqlx::query_scalar("SELECT count(*) FROM reports WHERE issue_id = $1")
+        .bind(created_issue.issue_id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("count reports linked to issue before rejection");
     assert_eq!(linked_before_rejection, 3);
 
     admin_database
         .unlink_report_from_issue(created_issue.issue_id, second_github_report, 999)
         .await
         .expect("unlink one report from its issue");
-    let unlinked_assignment: Option<IssueId> =
-        sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
-            .bind(second_github_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("check unlinked report");
+    let unlinked_assignment: Option<IssueId> = sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
+        .bind(second_github_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("check unlinked report");
     assert_eq!(unlinked_assignment, None);
     let unlinked_state: String = sqlx::query_scalar("SELECT state FROM reports WHERE id = $1")
         .bind(second_github_report)
@@ -1480,12 +1392,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .state,
         IssueState::Rejected
     );
-    let remaining_assignments: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM reports WHERE issue_id = $1")
-            .bind(created_issue.issue_id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("count assignments to rejected issue");
+    let remaining_assignments: i64 = sqlx::query_scalar("SELECT count(*) FROM reports WHERE issue_id = $1")
+        .bind(created_issue.issue_id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("count assignments to rejected issue");
     assert_eq!(remaining_assignments, 0);
     let rejection_audit: serde_json::Value = sqlx::query_scalar(
         "SELECT details FROM audit_events
@@ -1527,10 +1438,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     .expect("reset Discord delivery state before focused checks");
 
     let rolled_back_report = ReportId::new();
-    let mut rolled_back_transaction = admin_pool
-        .begin()
-        .await
-        .expect("begin rolled-back report transaction");
+    let mut rolled_back_transaction = admin_pool.begin().await.expect("begin rolled-back report transaction");
     sqlx::query(
         "INSERT INTO reports (
             id, submission_id, manifest_digest, kind, client_version,
@@ -1615,10 +1523,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("first Discord notification exists");
     assert_eq!(first_notification.attempt_count, 0);
     assert_eq!(first_notification.client_version, "notification-test");
-    assert_eq!(
-        first_notification.title,
-        "Crash report · WebContent · macOS · SIGSEGV"
-    );
+    assert_eq!(first_notification.title, "Crash report · WebContent · macOS · SIGSEGV");
 
     assert!(
         admin_database
@@ -1653,11 +1558,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert_eq!(retried_notification.attempt_count, 1);
     assert!(
         admin_database
-            .finish_discord_notification(
-                retried_notification.report_id,
-                retried_notification.lease_id,
-                0,
-            )
+            .finish_discord_notification(retried_notification.report_id, retried_notification.lease_id, 0,)
             .await
             .expect("finish retried Discord notification")
     );
@@ -1670,11 +1571,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert_ne!(second_notification.report_id, first_notification.report_id);
     assert!(
         admin_database
-            .finish_discord_notification(
-                second_notification.report_id,
-                second_notification.lease_id,
-                0,
-            )
+            .finish_discord_notification(second_notification.report_id, second_notification.lease_id, 0,)
             .await
             .expect("finish second Discord notification")
     );
@@ -1716,11 +1613,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
              VALUES ($1, 'stack', $2, $3, true)",
         )
         .bind(stack_report)
-        .bind(if index == 0 {
-            "multiline"
-        } else {
-            "stack_trace"
-        })
+        .bind(if index == 0 { "multiline" } else { "stack_trace" })
         .bind(serde_json::json!(original_stacks[index]))
         .execute(&admin_pool)
         .await
@@ -1734,13 +1627,12 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .expect("backfill existing reports"),
         2
     );
-    let stored_stack: serde_json::Value = sqlx::query_scalar(
-        "SELECT value FROM report_fields WHERE report_id = $1 AND key = 'stack'",
-    )
-    .bind(stack_reports[0])
-    .fetch_one(&admin_pool)
-    .await
-    .expect("read unchanged submitted stack");
+    let stored_stack: serde_json::Value =
+        sqlx::query_scalar("SELECT value FROM report_fields WHERE report_id = $1 AND key = 'stack'")
+            .bind(stack_reports[0])
+            .fetch_one(&admin_pool)
+            .await
+            .expect("read unchanged submitted stack");
     assert_eq!(stored_stack, serde_json::json!(original_stacks[0]));
     let still_unassigned: i64 =
         sqlx::query_scalar("SELECT count(*) FROM reports WHERE id = ANY($1) AND issue_id IS NULL")
@@ -1762,13 +1654,12 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .expect("reprocess outdated signature"),
         1
     );
-    let current_version: i32 = sqlx::query_scalar(
-        "SELECT algorithm_version FROM report_stack_signatures WHERE report_id = $1",
-    )
-    .bind(stack_reports[0])
-    .fetch_one(&admin_pool)
-    .await
-    .expect("read regenerated signature");
+    let current_version: i32 =
+        sqlx::query_scalar("SELECT algorithm_version FROM report_stack_signatures WHERE report_id = $1")
+            .bind(stack_reports[0])
+            .fetch_one(&admin_pool)
+            .await
+            .expect("read regenerated signature");
     assert_eq!(current_version, STACK_SIGNATURE_VERSION);
 
     let matching_issue = IssueId::new();
@@ -1795,18 +1686,16 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .set_report_state(stack_reports[0], ReportState::Rejected, 999, None)
         .await
         .expect("reject a linked report");
-    let unmatched_report =
-        insert_stack_report_for_matching(&admin_pool, original_stacks[1], 0).await;
+    let unmatched_report = insert_stack_report_for_matching(&admin_pool, original_stacks[1], 0).await;
     admin_database
         .index_report_stack_traces(unmatched_report)
         .await
         .expect("index report while its matching issue report is rejected");
-    let unmatched_issue: Option<IssueId> =
-        sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
-            .bind(unmatched_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read issue for unmatched report");
+    let unmatched_issue: Option<IssueId> = sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
+        .bind(unmatched_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read issue for unmatched report");
     assert_eq!(unmatched_issue, None);
 
     admin_database
@@ -1820,8 +1709,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .expect("read restored report state");
     assert_eq!(restored_state, "confirmed");
 
-    let matching_report =
-        insert_stack_report_for_matching(&admin_pool, original_stacks[1], 0).await;
+    let matching_report = insert_stack_report_for_matching(&admin_pool, original_stacks[1], 0).await;
     let queued_before_indexing: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM discord_report_notifications WHERE report_id = $1
@@ -1837,12 +1725,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .index_report_stack_traces(matching_report)
         .await
         .expect("index matching report asynchronously");
-    let linked_issue: Option<IssueId> =
-        sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
-            .bind(matching_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read automatically linked issue");
+    let linked_issue: Option<IssueId> = sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
+        .bind(matching_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read automatically linked issue");
     assert_eq!(linked_issue, Some(matching_issue));
     let linked_state: String = sqlx::query_scalar("SELECT state FROM reports WHERE id = $1")
         .bind(matching_report)
@@ -1869,11 +1756,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .issue_signature_matches(matching_issue)
         .await
         .expect("find unlinked triage reports with the issue signature");
-    assert!(
-        potential_matches
-            .iter()
-            .any(|report| report.id == matching_report)
-    );
+    assert!(potential_matches.iter().any(|report| report.id == matching_report));
     assert!(
         potential_matches
             .iter()
@@ -1888,12 +1771,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .index_report_stack_traces(matching_report)
         .await
         .expect("reindex intentionally unlinked report");
-    let relinked_issue: Option<IssueId> =
-        sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
-            .bind(matching_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("check reindexed issue assignment");
+    let relinked_issue: Option<IssueId> = sqlx::query_scalar("SELECT issue_id FROM reports WHERE id = $1")
+        .bind(matching_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("check reindexed issue assignment");
     assert_eq!(relinked_issue, None);
 
     let separate_stack = "#0 abcdef1234567890 0x100 Web::Document::destroy() at /WebContent\n#1 abcdef1234567890 0x200 Web::Page::close() at /WebContent";
@@ -1913,27 +1795,24 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("index recent duplicate");
 
-    let first_queued: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)",
-    )
-    .bind(first_unlinked)
-    .fetch_one(&admin_pool)
-    .await
-    .expect("check first unlinked notification");
-    let duplicate_queued: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)",
-    )
-    .bind(recent_duplicate)
-    .fetch_one(&admin_pool)
-    .await
-    .expect("check recent duplicate notification");
-    let later_queued: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)",
-    )
-    .bind(later_unlinked)
-    .fetch_one(&admin_pool)
-    .await
-    .expect("check out-of-window notification");
+    let first_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(first_unlinked)
+            .fetch_one(&admin_pool)
+            .await
+            .expect("check first unlinked notification");
+    let duplicate_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(recent_duplicate)
+            .fetch_one(&admin_pool)
+            .await
+            .expect("check recent duplicate notification");
+    let later_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(later_unlinked)
+            .fetch_one(&admin_pool)
+            .await
+            .expect("check out-of-window notification");
     assert!(first_queued);
     assert!(later_queued);
     assert!(!duplicate_queued);
@@ -1973,16 +1852,10 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     );
 
     let duplicate_report =
-        insert_stack_report_for_matching(&admin_pool, "#0 in Duplicate::crash() at liblagom.so", 0)
-            .await;
+        insert_stack_report_for_matching(&admin_pool, "#0 in Duplicate::crash() at liblagom.so", 0).await;
     let duplicate_source = github_issue(10_001, "Duplicate source");
     let source_assignment = admin_database
-        .assign_report_to_github_issue(
-            &duplicate_source,
-            duplicate_report,
-            "LadybirdBrowser/ladybird",
-            999,
-        )
+        .assign_report_to_github_issue(&duplicate_source, duplicate_report, "LadybirdBrowser/ladybird", 999)
         .await
         .expect("create issue for duplicate source");
     let mut closed_duplicate = duplicate_source.clone();
@@ -2008,26 +1881,23 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("move duplicate reports")
         .expect("canonical issue was created");
-    let source: (String, Option<IssueId>) =
-        sqlx::query_as("SELECT state, merged_into FROM issues WHERE id = $1")
-            .bind(source_assignment.issue_id)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read duplicate source");
+    let source: (String, Option<IssueId>) = sqlx::query_as("SELECT state, merged_into FROM issues WHERE id = $1")
+        .bind(source_assignment.issue_id)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read duplicate source");
     assert_eq!(source, ("resolved".into(), Some(destination)));
-    let moved_report: (String, Option<IssueId>) =
-        sqlx::query_as("SELECT state, issue_id FROM reports WHERE id = $1")
-            .bind(duplicate_report)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read moved report");
+    let moved_report: (String, Option<IssueId>) = sqlx::query_as("SELECT state, issue_id FROM reports WHERE id = $1")
+        .bind(duplicate_report)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read moved report");
     assert_eq!(moved_report, ("confirmed".into(), Some(destination)));
-    let canonical_number: i64 =
-        sqlx::query_scalar("SELECT github_number FROM issues WHERE id = $1")
-            .bind(destination)
-            .fetch_one(&admin_pool)
-            .await
-            .expect("read canonical issue");
+    let canonical_number: i64 = sqlx::query_scalar("SELECT github_number FROM issues WHERE id = $1")
+        .bind(destination)
+        .fetch_one(&admin_pool)
+        .await
+        .expect("read canonical issue");
     assert_eq!(canonical_number, 10_002);
     assert_eq!(
         admin_database
@@ -2037,12 +1907,8 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         None
     );
 
-    let another_report = insert_stack_report_for_matching(
-        &admin_pool,
-        "#0 in AnotherDuplicate::crash() at liblagom.so",
-        0,
-    )
-    .await;
+    let another_report =
+        insert_stack_report_for_matching(&admin_pool, "#0 in AnotherDuplicate::crash() at liblagom.so", 0).await;
     let another_source = admin_database
         .assign_report_to_github_issue(
             &github_issue(10_003, "Another duplicate"),
@@ -2078,12 +1944,11 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             .expect("reuse canonical issue"),
         Some(destination)
     );
-    let destination_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM issues WHERE github_number = 10002 AND merged_into IS NULL",
-    )
-    .fetch_one(&admin_pool)
-    .await
-    .expect("count canonical issues");
+    let destination_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM issues WHERE github_number = 10002 AND merged_into IS NULL")
+            .fetch_one(&admin_pool)
+            .await
+            .expect("count canonical issues");
     assert_eq!(destination_count, 1);
 
     assert_reports_follow_their_issue(&admin_pool, &admin_database).await;
@@ -2107,9 +1972,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     let indexer = tokio::spawn(run_stack_indexer(admin_database.clone()));
     wait_until_indexed(&admin_pool, &missed_reports).await;
 
-    let late_report =
-        insert_stack_report_for_matching(&admin_pool, "#0 in Announced::crash() at liblagom.so", 0)
-            .await;
+    let late_report = insert_stack_report_for_matching(&admin_pool, "#0 in Announced::crash() at liblagom.so", 0).await;
     wait_until_indexed(&admin_pool, &[late_report]).await;
     indexer.abort();
 }
@@ -2161,10 +2024,8 @@ async fn assert_reports_follow_their_issue(pool: &sqlx::PgPool, database: &Admin
     .execute(pool)
     .await
     .expect("insert issue");
-    let tracked =
-        insert_stack_report_for_matching(pool, "#0 in Follow0::crash() at liblagom.so", 0).await;
-    let linked_later =
-        insert_stack_report_for_matching(pool, "#0 in Follow1::crash() at liblagom.so", 0).await;
+    let tracked = insert_stack_report_for_matching(pool, "#0 in Follow0::crash() at liblagom.so", 0).await;
+    let linked_later = insert_stack_report_for_matching(pool, "#0 in Follow1::crash() at liblagom.so", 0).await;
     sqlx::query("UPDATE reports SET issue_id = $2, state = 'confirmed' WHERE id = $1")
         .bind(tracked)
         .bind(issue_id)
@@ -2202,8 +2063,7 @@ async fn assert_reports_follow_their_issue(pool: &sqlx::PgPool, database: &Admin
     assert_eq!(state_of(pool, tracked).await, "resolved");
 
     // A report that was taken out of triage by hand is not touched by an issue that it is not linked to.
-    let unlinked =
-        insert_stack_report_for_matching(pool, "#0 in Follow2::crash() at liblagom.so", 0).await;
+    let unlinked = insert_stack_report_for_matching(pool, "#0 in Follow2::crash() at liblagom.so", 0).await;
     issue_state(pool, issue_id, "unresolved", "open").await;
     assert_eq!(state_of(pool, unlinked).await, "triage");
     assert_eq!(state_of(pool, tracked).await, "confirmed");
@@ -2248,22 +2108,17 @@ async fn assert_bulk_report_actions(pool: &sqlx::PgPool, database: &AdminDatabas
             .await
             .expect("link the reports");
         for &report in &reports {
-            assert_eq!(
-                state_of(pool, report).await,
-                ("confirmed".into(), Some(issue))
-            );
+            assert_eq!(state_of(pool, report).await, ("confirmed".into(), Some(issue)));
         }
     }
 
     // All or none: a report that is on another issue keeps every report from being linked.
-    let elsewhere =
-        insert_stack_report_for_matching(pool, "#0 in Bulk3::crash() at liblagom.so", 0).await;
+    let elsewhere = insert_stack_report_for_matching(pool, "#0 in Bulk3::crash() at liblagom.so", 0).await;
     database
         .assign_report_to_issue(elsewhere, other_issue, 999)
         .await
         .expect("link a report to the other issue");
-    let unlinked =
-        insert_stack_report_for_matching(pool, "#0 in Bulk4::crash() at liblagom.so", 0).await;
+    let unlinked = insert_stack_report_for_matching(pool, "#0 in Bulk4::crash() at liblagom.so", 0).await;
     assert!(
         database
             .assign_reports_to_issue(&[unlinked, elsewhere], issue, 999)
@@ -2287,10 +2142,7 @@ async fn assert_bulk_report_actions(pool: &sqlx::PgPool, database: &AdminDatabas
         0
     );
     for &report in &reports {
-        assert_eq!(
-            state_of(pool, report).await,
-            ("rejected".into(), Some(issue))
-        );
+        assert_eq!(state_of(pool, report).await, ("rejected".into(), Some(issue)));
     }
 
     // Confirming restores linked reports; one that isn't linked fails the whole request.
@@ -2300,20 +2152,12 @@ async fn assert_bulk_report_actions(pool: &sqlx::PgPool, database: &AdminDatabas
         .expect("reject the unlinked report");
     assert!(
         database
-            .apply_report_state_action(
-                &[reports[0], unlinked],
-                ReportStateAction::Confirm,
-                999,
-                None
-            )
+            .apply_report_state_action(&[reports[0], unlinked], ReportStateAction::Confirm, 999, None)
             .await
             .is_err(),
         "an unlinked report can't be confirmed"
     );
-    assert_eq!(
-        state_of(pool, reports[0]).await,
-        ("rejected".into(), Some(issue))
-    );
+    assert_eq!(state_of(pool, reports[0]).await, ("rejected".into(), Some(issue)));
     assert_eq!(
         database
             .apply_report_state_action(&reports[..2], ReportStateAction::Confirm, 999, None)
@@ -2321,27 +2165,19 @@ async fn assert_bulk_report_actions(pool: &sqlx::PgPool, database: &AdminDatabas
             .expect("confirm the linked reports"),
         2
     );
-    assert_eq!(
-        state_of(pool, reports[1]).await,
-        ("confirmed".into(), Some(issue))
-    );
+    assert_eq!(state_of(pool, reports[1]).await, ("confirmed".into(), Some(issue)));
 
     // A confirmed report of a resolved issue is resolved, as the issue is.
-    sqlx::query(
-        "UPDATE issues SET state = 'resolved', github_state = 'closed', resolved_at = now() WHERE id = $1",
-    )
-    .bind(issue)
-    .execute(pool)
-    .await
-    .expect("resolve the issue");
+    sqlx::query("UPDATE issues SET state = 'resolved', github_state = 'closed', resolved_at = now() WHERE id = $1")
+        .bind(issue)
+        .execute(pool)
+        .await
+        .expect("resolve the issue");
     database
         .apply_report_state_action(&reports[2..], ReportStateAction::Confirm, 999, None)
         .await
         .expect("confirm the report of the resolved issue");
-    assert_eq!(
-        state_of(pool, reports[2]).await,
-        ("resolved".into(), Some(issue))
-    );
+    assert_eq!(state_of(pool, reports[2]).await, ("resolved".into(), Some(issue)));
 
     // Returning to triage unlinks linked reports and restores rejected ones that aren't linked.
     assert_eq!(
@@ -2372,12 +2208,7 @@ async fn assert_bulk_report_actions(pool: &sqlx::PgPool, database: &AdminDatabas
     // A report that doesn't exist fails the whole request.
     assert!(
         database
-            .apply_report_state_action(
-                &[reports[0], ReportId::new()],
-                ReportStateAction::Reject,
-                999,
-                None
-            )
+            .apply_report_state_action(&[reports[0], ReportId::new()], ReportStateAction::Reject, 999, None)
             .await
             .is_err(),
         "an unknown report fails the whole request"
@@ -2403,22 +2234,12 @@ async fn assert_rejection_reasons_are_recorded(pool: &sqlx::PgPool, database: &A
     let mut reports = Vec::new();
     for index in 0..4 {
         reports.push(
-            insert_stack_report_for_matching(
-                pool,
-                &format!("#0 in Reason{index}::crash() at liblagom.so"),
-                0,
-            )
-            .await,
+            insert_stack_report_for_matching(pool, &format!("#0 in Reason{index}::crash() at liblagom.so"), 0).await,
         );
     }
 
     database
-        .set_report_state(
-            reports[0],
-            ReportState::Rejected,
-            999,
-            Some("No symbols to go on"),
-        )
+        .set_report_state(reports[0], ReportState::Rejected, 999, Some("No symbols to go on"))
         .await
         .expect("reject a report with a reason");
     assert_eq!(
@@ -2471,8 +2292,7 @@ async fn assert_reports_resolve_with_a_fix(pool: &sqlx::PgPool, database: &Admin
         kind: ReportFixKind::Commit,
         reference: "0123456789abcdef0123456789abcdef01234567".into(),
         title: "LibWeb: Stop the crash".into(),
-        url: "https://github.com/example/example/commit/0123456789abcdef0123456789abcdef01234567"
-            .into(),
+        url: "https://github.com/example/example/commit/0123456789abcdef0123456789abcdef01234567".into(),
     };
 
     let issue_id = IssueId::new();
@@ -2489,12 +2309,7 @@ async fn assert_reports_resolve_with_a_fix(pool: &sqlx::PgPool, database: &Admin
     let mut reports = Vec::new();
     for index in 0..4 {
         reports.push(
-            insert_stack_report_for_matching(
-                pool,
-                &format!("#0 in Fixed{index}::crash() at liblagom.so"),
-                0,
-            )
-            .await,
+            insert_stack_report_for_matching(pool, &format!("#0 in Fixed{index}::crash() at liblagom.so"), 0).await,
         );
     }
     let [single, first, second, linked] = reports[..] else {
@@ -2555,11 +2370,13 @@ async fn assert_reports_resolve_with_a_fix(pool: &sqlx::PgPool, database: &Admin
     );
     assert_eq!(state_and_fix(pool, first).await, ("triage".into(), None));
     assert!(
-        sqlx::query("UPDATE reports SET fix_kind = 'commit', fix_reference = 'a', fix_title = 't', fix_url = 'u' WHERE id = $1")
-            .bind(first)
-            .execute(pool)
-            .await
-            .is_err(),
+        sqlx::query(
+            "UPDATE reports SET fix_kind = 'commit', fix_reference = 'a', fix_title = 't', fix_url = 'u' WHERE id = $1"
+        )
+        .bind(first)
+        .execute(pool)
+        .await
+        .is_err(),
         "a report in triage holds no fix"
     );
 
@@ -2641,18 +2458,13 @@ fn post_challenge(peer: ConnectInfo<SocketAddr>, manifest_digest: &str) -> Reque
 }
 
 /// Asserts that a CHECK constraint on text values allows exactly the variants of `E`.
-async fn assert_constraint_values<E: std::fmt::Display>(
-    pool: &sqlx::PgPool,
-    constraint: &str,
-    variants: &[E],
-) {
-    let definition: String = sqlx::query_scalar(
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1",
-    )
-    .bind(constraint)
-    .fetch_one(pool)
-    .await
-    .unwrap_or_else(|error| panic!("read constraint {constraint}: {error}"));
+async fn assert_constraint_values<E: std::fmt::Display>(pool: &sqlx::PgPool, constraint: &str, variants: &[E]) {
+    let definition: String =
+        sqlx::query_scalar("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1")
+            .bind(constraint)
+            .fetch_one(pool)
+            .await
+            .unwrap_or_else(|error| panic!("read constraint {constraint}: {error}"));
 
     // Quoted values appear at the odd positions when splitting on the quote.
     let allowed = definition
@@ -2715,11 +2527,7 @@ async fn count_denied_sign_ins(pool: &sqlx::PgPool) -> i64 {
         .expect("count denied sign-in events")
 }
 
-async fn insert_stack_report_for_matching(
-    pool: &sqlx::PgPool,
-    stack: &str,
-    minutes_ago: i32,
-) -> ReportId {
+async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minutes_ago: i32) -> ReportId {
     let report_id = ReportId::new();
     // One transaction, so the announcement that a report is ready is delivered only once its stack is there to be
     // found.
@@ -2750,10 +2558,7 @@ async fn insert_stack_report_for_matching(
     .execute(&mut *transaction)
     .await
     .expect("insert matching test stack");
-    transaction
-        .commit()
-        .await
-        .expect("commit matching test report");
+    transaction.commit().await.expect("commit matching test report");
     report_id
 }
 

@@ -2,8 +2,8 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde_json::Value;
 
 use crate::domain::{
-    AttachmentId, DiscordDeliveryLeaseId, FieldKind, GithubLinkState, IssueId, IssueState,
-    ReportFix, ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState,
+    AttachmentId, DiscordDeliveryLeaseId, FieldKind, GithubLinkState, IssueId, IssueState, ReportFix, ReportFixKind,
+    ReportId, ReportKind, ReportSearch, ReportState,
 };
 
 #[derive(Clone, Debug, sqlx::FromRow)]

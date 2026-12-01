@@ -4,18 +4,18 @@ use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::{
     domain::{
-        AttachmentId, AuditAction, IssueId, IssueState, REPORT_TITLE_STACK_CHARACTERS, ReportFix,
-        ReportFixKind, ReportId, ReportKind, ReportState, ReportStateAction, ReportTitleInput,
-        STACK_SIGNATURE_VERSION, TitleStyle, generate_report_title,
+        AttachmentId, AuditAction, IssueId, IssueState, REPORT_TITLE_STACK_CHARACTERS, ReportFix, ReportFixKind,
+        ReportId, ReportKind, ReportState, ReportStateAction, ReportTitleInput, STACK_SIGNATURE_VERSION, TitleStyle,
+        generate_report_title,
     },
     error::{AppError, Result},
     infrastructure::database::AdminDatabase,
 };
 
 use super::{
-    AuditEvent, BlockReportSourceOutcome, ReportDetails, ReportQuery, ReportRecord,
-    ReportSearchResult, ReportStateCounts, ReportSummary, StoredAttachment, StoredDiagnosticField,
-    insert_audit_event, lock_issue_operations,
+    AuditEvent, BlockReportSourceOutcome, ReportDetails, ReportQuery, ReportRecord, ReportSearchResult,
+    ReportStateCounts, ReportSummary, StoredAttachment, StoredDiagnosticField, insert_audit_event,
+    lock_issue_operations,
 };
 
 #[derive(Default)]
@@ -93,10 +93,7 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn attachment(
-        &self,
-        attachment_id: AttachmentId,
-    ) -> Result<Option<StoredAttachment>> {
+    pub async fn attachment(&self, attachment_id: AttachmentId) -> Result<Option<StoredAttachment>> {
         sqlx::query_as(
             "SELECT
                 attachments.id,
@@ -141,10 +138,7 @@ impl AdminDatabase {
 
         let mut qualifier_groups: Vec<(&str, Vec<&str>)> = Vec::new();
         for qualifier in &query.search.qualifiers {
-            if let Some((_, values)) = qualifier_groups
-                .iter_mut()
-                .find(|(key, _)| *key == qualifier.key)
-            {
+            if let Some((_, values)) = qualifier_groups.iter_mut().find(|(key, _)| *key == qualifier.key) {
                 values.push(&qualifier.value);
             } else {
                 qualifier_groups.push((&qualifier.key, vec![&qualifier.value]));
@@ -176,10 +170,7 @@ impl AdminDatabase {
             .push(")) ORDER BY reports.created_at DESC, reports.id DESC LIMIT ")
             .push_bind((REPORT_PAGE_SIZE + 1) as i64);
 
-        let mut reports = sql
-            .build_query_as::<ReportSummary>()
-            .fetch_all(&self.pool)
-            .await?;
+        let mut reports = sql.build_query_as::<ReportSummary>().fetch_all(&self.pool).await?;
         self.populate_report_titles(&mut reports).await?;
         Ok(reports)
     }
@@ -249,10 +240,7 @@ impl AdminDatabase {
         .bind(search)
         .fetch_all(&self.pool)
         .await?;
-        let ids = rows
-            .iter()
-            .map(|row| row.get("id"))
-            .collect::<Vec<ReportId>>();
+        let ids = rows.iter().map(|row| row.get("id")).collect::<Vec<ReportId>>();
         let mut title_fields = self.report_title_fields(&ids).await?;
 
         Ok(rows
@@ -278,10 +266,7 @@ impl AdminDatabase {
             .collect())
     }
 
-    async fn report_title_fields(
-        &self,
-        ids: &[ReportId],
-    ) -> Result<HashMap<ReportId, TitleFields>> {
+    async fn report_title_fields(&self, ids: &[ReportId]) -> Result<HashMap<ReportId, TitleFields>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -327,8 +312,7 @@ impl AdminDatabase {
                 "process" => entry.process = text,
                 "signal" => entry.signal = text,
                 "url" => entry.url = text,
-                _ if (kind == "stack_trace"
-                    || (kind == "multiline" && (key == "stack" || configured_stack)))
+                _ if (kind == "stack_trace" || (kind == "multiline" && (key == "stack" || configured_stack)))
                     && (entry.stack_trace.is_none() || key == "stack") =>
                 {
                     entry.stack_trace = text;
@@ -471,23 +455,12 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn assign_report_to_issue(
-        &self,
-        report_id: ReportId,
-        issue_id: IssueId,
-        actor: i64,
-    ) -> Result<()> {
-        self.assign_reports_to_issue(&[report_id], issue_id, actor)
-            .await
+    pub async fn assign_report_to_issue(&self, report_id: ReportId, issue_id: IssueId, actor: i64) -> Result<()> {
+        self.assign_reports_to_issue(&[report_id], issue_id, actor).await
     }
 
     /// Links ready reports to an issue in one transaction: all of them, or none if one of them can't be linked.
-    pub async fn assign_reports_to_issue(
-        &self,
-        report_ids: &[ReportId],
-        issue_id: IssueId,
-        actor: i64,
-    ) -> Result<()> {
+    pub async fn assign_reports_to_issue(&self, report_ids: &[ReportId], issue_id: IssueId, actor: i64) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
 
         // Human issue operations share one lock. This prevents an assignment from racing with a merge or hide while
@@ -508,13 +481,10 @@ impl AdminDatabase {
         .await?;
 
         if !assignable {
-            return Err(AppError::InvalidRequest(
-                "Issue is not available for report assignment",
-            ));
+            return Err(AppError::InvalidRequest("Issue is not available for report assignment"));
         }
 
-        self.link_reports(&mut transaction, report_ids, issue_id, actor)
-            .await?;
+        self.link_reports(&mut transaction, report_ids, issue_id, actor).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -548,8 +518,7 @@ impl AdminDatabase {
         }
 
         for report_id in report_ids {
-            self.link_report(transaction, report_id, issue_id, actor)
-                .await?;
+            self.link_report(transaction, report_id, issue_id, actor).await?;
         }
         Ok(())
     }
@@ -673,20 +642,17 @@ impl AdminDatabase {
                 ));
             }
             _ => {
-                return Err(AppError::InvalidRequest(
-                    "Only rejected reports can be restored",
-                ));
+                return Err(AppError::InvalidRequest("Only rejected reports can be restored"));
             }
         }
 
         // A confirmed report of a resolved issue is resolved, as the issue is.
         let mut target = target;
         if let Some(issue_id) = previous.1.filter(|_| target == ReportState::Confirmed) {
-            let issue_state: IssueState =
-                sqlx::query_scalar("SELECT state FROM issues WHERE id = $1")
-                    .bind(issue_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
+            let issue_state: IssueState = sqlx::query_scalar("SELECT state FROM issues WHERE id = $1")
+                .bind(issue_id)
+                .fetch_one(&mut *transaction)
+                .await?;
             if issue_state == IssueState::Resolved {
                 target = ReportState::Resolved;
             }
@@ -702,15 +668,8 @@ impl AdminDatabase {
         .execute(&mut *transaction)
         .await?;
 
-        self.audit_report_state_change(
-            &mut transaction,
-            report_id,
-            actor,
-            previous.0,
-            target,
-            reason,
-        )
-        .await?;
+        self.audit_report_state_change(&mut transaction, report_id, actor, previous.0, target, reason)
+            .await?;
 
         transaction.commit().await?;
         Ok(Some(previous.0))
@@ -765,8 +724,7 @@ impl AdminDatabase {
                     ));
                 }
                 ReportState::Resolved
-                    if fix_kind == Some(fix.kind)
-                        && fix_reference.as_deref() == Some(&*fix.reference) => {}
+                    if fix_kind == Some(fix.kind) && fix_reference.as_deref() == Some(&*fix.reference) => {}
                 _ => changes.push((report_id, state)),
             }
         }
@@ -841,19 +799,18 @@ impl AdminDatabase {
         // Returning a linked report to triage unlinks it, which is an issue operation.
         lock_issue_operations(&mut transaction).await?;
 
-        let reports: Vec<(ReportId, ReportState, Option<IssueId>, Option<IssueState>)> =
-            sqlx::query_as(
-                "SELECT reports.id, reports.state, reports.issue_id, issues.state
+        let reports: Vec<(ReportId, ReportState, Option<IssueId>, Option<IssueState>)> = sqlx::query_as(
+            "SELECT reports.id, reports.state, reports.issue_id, issues.state
                  FROM reports
                  LEFT JOIN issues ON issues.id = reports.issue_id
                  WHERE reports.id = ANY($1)
                     AND reports.storage_state = 'ready'
                  ORDER BY reports.id
                  FOR UPDATE OF reports",
-            )
-            .bind(report_ids.iter().map(|id| id.0).collect::<Vec<_>>())
-            .fetch_all(&mut *transaction)
-            .await?;
+        )
+        .bind(report_ids.iter().map(|id| id.0).collect::<Vec<_>>())
+        .fetch_all(&mut *transaction)
+        .await?;
         if reports.len() != report_ids.len() {
             return Err(AppError::NotFound("Report not found"));
         }
@@ -874,13 +831,13 @@ impl AdminDatabase {
                 ReportStateAction::Confirm => match (state, issue_id) {
                     (ReportState::Confirmed | ReportState::Resolved, _) => None,
                     // A confirmed report of a resolved issue is resolved, as the issue is.
-                    (ReportState::Rejected, Some(_)) => Some(Change::State(
-                        if issue_state == Some(IssueState::Resolved) {
+                    (ReportState::Rejected, Some(_)) => {
+                        Some(Change::State(if issue_state == Some(IssueState::Resolved) {
                             ReportState::Resolved
                         } else {
                             ReportState::Confirmed
-                        },
-                    )),
+                        }))
+                    }
                     _ => {
                         return Err(AppError::InvalidRequest(
                             "Add the selected reports to an issue to confirm them",
@@ -890,9 +847,7 @@ impl AdminDatabase {
                 ReportStateAction::ReturnToTriage => match (state, issue_id) {
                     (_, Some(issue_id)) => Some(Change::Unlink(issue_id)),
                     (ReportState::Triage, None) => None,
-                    (ReportState::Rejected | ReportState::Resolved, None) => {
-                        Some(Change::State(ReportState::Triage))
-                    }
+                    (ReportState::Rejected | ReportState::Resolved, None) => Some(Change::State(ReportState::Triage)),
                     _ => {
                         return Err(AppError::InvalidRequest(
                             "Only linked, rejected, or resolved reports can return to triage",
@@ -917,15 +872,8 @@ impl AdminDatabase {
                     .bind(target)
                     .execute(&mut *transaction)
                     .await?;
-                    self.audit_report_state_change(
-                        &mut transaction,
-                        *report_id,
-                        actor,
-                        *previous,
-                        target,
-                        reason,
-                    )
-                    .await?;
+                    self.audit_report_state_change(&mut transaction, *report_id, actor, *previous, target, reason)
+                        .await?;
                 }
                 Change::Unlink(issue_id) => {
                     self.unlink_report(&mut transaction, *report_id, issue_id, *previous, actor)
@@ -1211,11 +1159,7 @@ fn push_qualified_search_predicate(sql: &mut QueryBuilder<Postgres>, key: &str, 
     }
 }
 
-fn push_report_column_filter_predicate(
-    sql: &mut QueryBuilder<Postgres>,
-    column: &str,
-    value: &str,
-) {
+fn push_report_column_filter_predicate(sql: &mut QueryBuilder<Postgres>, column: &str, value: &str) {
     sql.push("lower(")
         .push(column)
         .push(") = lower(")

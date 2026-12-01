@@ -37,11 +37,7 @@ where
                         )
                     })
                     .on_request(())
-                    .on_response(
-                        DefaultOnResponse::new()
-                            .level(Level::INFO)
-                            .include_headers(false),
-                    ),
+                    .on_response(DefaultOnResponse::new().level(Level::INFO).include_headers(false)),
             ),
     )
 }
@@ -49,10 +45,7 @@ where
 /// The path of a request as it is logged. The token of a link that shares a report is the permission to open it, so
 /// it never reaches a log.
 fn loggable_path(path: &str) -> std::borrow::Cow<'_, str> {
-    match path
-        .strip_prefix("/share/")
-        .map(|rest| rest.split_once('/'))
-    {
+    match path.strip_prefix("/share/").map(|rest| rest.split_once('/')) {
         Some(Some((_, rest))) => format!("/share/<token>/{rest}").into(),
         Some(None) => "/share/<token>".into(),
         None => path.into(),
@@ -60,15 +53,10 @@ fn loggable_path(path: &str) -> std::borrow::Cow<'_, str> {
 }
 
 async fn assign_request_id(mut request: Request, next: Next) -> Response {
-    let request_id = HeaderValue::from_str(&uuid::Uuid::now_v7().to_string())
-        .expect("a UUID is a valid header value");
+    let request_id = HeaderValue::from_str(&uuid::Uuid::now_v7().to_string()).expect("a UUID is a valid header value");
 
-    request
-        .headers_mut()
-        .insert("x-request-id", request_id.clone());
-    request
-        .extensions_mut()
-        .insert(RequestId::new(request_id.clone()));
+    request.headers_mut().insert("x-request-id", request_id.clone());
+    request.extensions_mut().insert(RequestId::new(request_id.clone()));
 
     let mut response = next.run(request).await;
     response.headers_mut().insert("x-request-id", request_id);
@@ -160,10 +148,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            response.headers().get("cache-control").unwrap(),
-            "private, no-store"
-        );
+        assert_eq!(response.headers().get("cache-control").unwrap(), "private, no-store");
         assert_security_headers(response.headers());
     }
 
@@ -184,14 +169,8 @@ mod tests {
         assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
         assert_eq!(headers.get("x-frame-options").unwrap(), "DENY");
         assert_eq!(headers.get("referrer-policy").unwrap(), "no-referrer");
-        assert_eq!(
-            headers.get("cross-origin-opener-policy").unwrap(),
-            "same-origin"
-        );
-        assert_eq!(
-            headers.get("cross-origin-resource-policy").unwrap(),
-            "same-origin"
-        );
+        assert_eq!(headers.get("cross-origin-opener-policy").unwrap(), "same-origin");
+        assert_eq!(headers.get("cross-origin-resource-policy").unwrap(), "same-origin");
         assert!(
             headers
                 .get("content-security-policy")

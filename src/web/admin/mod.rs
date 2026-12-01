@@ -35,10 +35,7 @@ pub fn router(state: AdminState) -> Router {
     let authenticated = Router::new()
         .route("/", get(handlers::reports::index))
         .route("/reports/{id}", get(handlers::reports::show))
-        .route(
-            "/api/report-options",
-            get(handlers::reports::search_options),
-        )
+        .route("/api/report-options", get(handlers::reports::search_options))
         .route("/api/report-list", get(handlers::reports::list))
         .route(
             "/api/report-search-completions",
@@ -47,31 +44,16 @@ pub fn router(state: AdminState) -> Router {
         .route("/api/issue-options", get(handlers::github::issue_options))
         .route("/api/fix-options", get(handlers::github::fix_options))
         .route("/reports/{id}/block-ip", post(handlers::reports::block_ip))
-        .route(
-            "/reports/{id}/unblock-ip",
-            post(handlers::reports::unblock_ip),
-        )
+        .route("/reports/{id}/unblock-ip", post(handlers::reports::unblock_ip))
         .route("/reports/bulk", post(handlers::reports::bulk_action))
-        .route(
-            "/reports/{report_id}/issue",
-            post(handlers::reports::assign_to_issue),
-        )
-        .route(
-            "/reports/{report_id}/fix",
-            post(handlers::reports::resolve_with_fix),
-        )
+        .route("/reports/{report_id}/issue", post(handlers::reports::assign_to_issue))
+        .route("/reports/{report_id}/fix", post(handlers::reports::resolve_with_fix))
         .route(
             "/reports/{report_id}/unlink",
             post(handlers::reports::unlink_from_issue),
         )
-        .route(
-            "/reports/{report_id}/state",
-            post(handlers::reports::set_state),
-        )
-        .route(
-            "/reports/{report_id}/reject",
-            post(handlers::reports::reject),
-        )
+        .route("/reports/{report_id}/state", post(handlers::reports::set_state))
+        .route("/reports/{report_id}/reject", post(handlers::reports::reject))
         // Compressed in transit like any text, which the pages of the admin are not: they carry tokens next to
         // content that a visitor can choose.
         .route(
@@ -86,41 +68,23 @@ pub fn router(state: AdminState) -> Router {
             "/api/issue-search-completions",
             get(handlers::issues::search_completions),
         )
-        .route(
-            "/reports/{id}/issues",
-            post(handlers::issues::create_from_report),
-        )
+        .route("/reports/{id}/issues", post(handlers::issues::create_from_report))
         .route("/issues/{id}", get(handlers::issues::show))
         .route("/issues/{id}/reject", post(handlers::issues::reject))
         .route(
             "/issues/{id}/reports/{report_id}/unlink",
             post(handlers::issues::unlink_report),
         )
-        .route(
-            "/issues/{id}/github",
-            post(handlers::issues::replace_github_link),
-        )
-        .route(
-            "/issues/{id}/github/new",
-            post(handlers::issues::create_replacement),
-        )
+        .route("/issues/{id}/github", post(handlers::issues::replace_github_link))
+        .route("/issues/{id}/github/new", post(handlers::issues::create_replacement))
         .route("/settings", get(handlers::settings::show))
         .route("/settings", post(handlers::settings::update))
         .route("/settings/fields", post(handlers::settings::update_field))
-        .route(
-            "/settings/fields/order",
-            post(handlers::settings::reorder_fields),
-        )
+        .route("/settings/fields/order", post(handlers::settings::reorder_fields))
         .route("/operations", get(handlers::settings::operations))
-        .route(
-            "/api/operations-list",
-            get(handlers::settings::operations_list),
-        )
+        .route("/api/operations-list", get(handlers::settings::operations_list))
         .route("/logout", post(authentication::logout))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            session::require_session,
-        ));
+        .route_layer(middleware::from_fn_with_state(state.clone(), session::require_session));
 
     let routes = Router::new()
         .merge(authenticated)
@@ -138,10 +102,7 @@ pub fn router(state: AdminState) -> Router {
             get(handlers::shares::shared_attachment).layer(CompressionLayer::new()),
         )
         .route("/assets/{name}", get(handlers::assets::unversioned_asset))
-        .route(
-            "/assets/{version}/{name}",
-            get(handlers::assets::versioned_asset),
-        )
+        .route("/assets/{version}/{name}", get(handlers::assets::versioned_asset))
         .route("/health/live", get(handlers::assets::live))
         .route("/health/ready", get(handlers::assets::ready))
         .layer(middleware::from_fn(super::admin_response_headers));

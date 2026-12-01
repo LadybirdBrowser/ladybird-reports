@@ -30,10 +30,7 @@ impl ConfigurationCache {
     /// A cache that resolves the DNS names among the trusted proxies and uses the addresses for at most five minutes.
     pub fn resolving_proxy_hosts() -> Self {
         Self {
-            proxy_addresses: Some(Arc::new(ProxyAddresses::new(
-                PROXY_ADDRESS_LIFETIME,
-                RECHECK_INTERVAL,
-            ))),
+            proxy_addresses: Some(Arc::new(ProxyAddresses::new(PROXY_ADDRESS_LIFETIME, RECHECK_INTERVAL))),
             ..Self::default()
         }
     }
@@ -47,10 +44,7 @@ impl ConfigurationCache {
     }
 
     pub fn set(&self, configuration: RuntimeConfiguration) {
-        *self
-            .current
-            .write()
-            .expect("configuration cache lock is not poisoned") = Some(Arc::new(configuration));
+        *self.current.write().expect("configuration cache lock is not poisoned") = Some(Arc::new(configuration));
     }
 
     pub async fn start(&self, pool: &PgPool, query: &'static str) -> Result<JoinHandle<()>> {
@@ -66,8 +60,7 @@ impl ConfigurationCache {
             loop {
                 // Notifications are transient. Reload after reconnect and on a timer so a missed event cannot leave a
                 // stale cache forever.
-                let notification =
-                    tokio::time::timeout(RECHECK_INTERVAL, listener.try_recv()).await;
+                let notification = tokio::time::timeout(RECHECK_INTERVAL, listener.try_recv()).await;
                 match notification {
                     Ok(Ok(Some(_))) | Ok(Ok(None)) | Err(_) => {
                         if let Err(error) = cache.reload(&pool, query).await {
@@ -86,8 +79,7 @@ impl ConfigurationCache {
 
     async fn reload(&self, pool: &PgPool, query: &'static str) -> Result<()> {
         let value: Value = sqlx::query_scalar(query).fetch_one(pool).await?;
-        let mut configuration: RuntimeConfiguration =
-            serde_json::from_value(value).map_err(AppError::internal)?;
+        let mut configuration: RuntimeConfiguration = serde_json::from_value(value).map_err(AppError::internal)?;
         configuration.validate()?;
         match &self.proxy_addresses {
             Some(proxy_addresses) => proxy_addresses.apply(&mut configuration).await?,

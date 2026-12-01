@@ -75,10 +75,7 @@ impl AdminDatabase {
         canonical: Option<&GithubIssue>,
     ) -> Result<Option<IssueId>> {
         let canonical_repository = if let Some(canonical) = canonical {
-            validate_issue_text(
-                &canonical.title,
-                canonical.body.as_deref().unwrap_or_default(),
-            )?;
+            validate_issue_text(&canonical.title, canonical.body.as_deref().unwrap_or_default())?;
             Some(canonical.repository().ok_or(AppError::InvalidRequest(
                 "GitHub returned an invalid duplicate target URL",
             ))?)
@@ -125,9 +122,7 @@ impl AdminDatabase {
                     ensure_destination(
                         &mut transaction,
                         job.source_issue_id,
-                        canonical_repository
-                            .as_deref()
-                            .expect("repository was validated"),
+                        canonical_repository.as_deref().expect("repository was validated"),
                         canonical,
                     )
                     .await?,
@@ -181,13 +176,11 @@ impl AdminDatabase {
             .await?;
         }
 
-        sqlx::query(
-            "DELETE FROM github_duplicate_jobs WHERE source_issue_id = $1 AND lease_id = $2",
-        )
-        .bind(job.source_issue_id)
-        .bind(job.lease_id)
-        .execute(&mut *transaction)
-        .await?;
+        sqlx::query("DELETE FROM github_duplicate_jobs WHERE source_issue_id = $1 AND lease_id = $2")
+            .bind(job.source_issue_id)
+            .bind(job.lease_id)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         Ok(destination)
     }
@@ -222,9 +215,7 @@ async fn ensure_destination(
     if let Some(existing) = existing {
         let issue_id: IssueId = existing.get("id");
         if issue_id == source {
-            return Err(AppError::Conflict(
-                "Duplicate target points back to the source issue",
-            ));
+            return Err(AppError::Conflict("Duplicate target points back to the source issue"));
         }
         sqlx::query(
             "UPDATE issues

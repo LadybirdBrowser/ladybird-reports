@@ -58,10 +58,7 @@ impl FilterBar {
                     label: option.label,
                     tone: option.tone,
                     count: option.count,
-                    href: link(
-                        path,
-                        &plain_click_query(query, default_query, &option.expression),
-                    ),
+                    href: link(path, &plain_click_query(query, default_query, &option.expression)),
                     expression: option.expression,
                     active,
                 }
@@ -89,10 +86,7 @@ pub fn plain_click_query(query: &str, default_query: &str, expression: &str) -> 
     let wanted = qualifier(expression);
     let of_kind = |token: &str| qualifier(token).is_some_and(|(token_key, _)| token_key == key);
 
-    let mut kept: Vec<&str> = tokens(query)
-        .into_iter()
-        .filter(|token| !of_kind(token))
-        .collect();
+    let mut kept: Vec<&str> = tokens(query).into_iter().filter(|token| !of_kind(token)).collect();
     let others_of_kind = tokens(query)
         .into_iter()
         .any(|token| of_kind(token) && qualifier(token) != wanted);
@@ -100,11 +94,7 @@ pub fn plain_click_query(query: &str, default_query: &str, expression: &str) -> 
     if others_of_kind {
         kept.push(expression);
     } else {
-        kept.extend(
-            tokens(default_query)
-                .into_iter()
-                .filter(|token| of_kind(token)),
-        );
+        kept.extend(tokens(default_query).into_iter().filter(|token| of_kind(token)));
     }
     kept.join(" ")
 }
@@ -217,16 +207,9 @@ mod tests {
 
     #[test]
     fn a_plain_click_on_the_only_active_pill_restores_the_default_filters_and_keeps_the_rest() {
+        assert_eq!(plain_click_query("state:resolved", DEFAULT, "state:resolved"), DEFAULT);
         assert_eq!(
-            plain_click_query("state:resolved", DEFAULT, "state:resolved"),
-            DEFAULT
-        );
-        assert_eq!(
-            plain_click_query(
-                "version:\"Ladybird Nightly\" state:triage",
-                DEFAULT,
-                "state:triage",
-            ),
+            plain_click_query("version:\"Ladybird Nightly\" state:triage", DEFAULT, "state:triage",),
             "version:\"Ladybird Nightly\" state:triage state:confirmed"
         );
     }
@@ -238,11 +221,7 @@ mod tests {
             "state:confirmed"
         );
         assert_eq!(
-            plain_click_query(
-                "state:triage kind:crash state:rejected",
-                DEFAULT,
-                "state:rejected"
-            ),
+            plain_click_query("state:triage kind:crash state:rejected", DEFAULT, "state:rejected"),
             "kind:crash state:rejected"
         );
     }
@@ -257,10 +236,7 @@ mod tests {
             ["state:resolved", "state:triage"].map(option),
         );
 
-        assert_eq!(
-            bar.pills[0].href,
-            "/issues?q=state%3Atriage+state%3Aconfirmed"
-        );
+        assert_eq!(bar.pills[0].href, "/issues?q=state%3Atriage+state%3Aconfirmed");
         assert_eq!(bar.pills[1].href, "/issues?q=state%3Atriage");
     }
 

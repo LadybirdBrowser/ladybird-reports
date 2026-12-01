@@ -245,20 +245,18 @@ impl GithubClient {
             .build()
             .map_err(AppError::internal)?;
 
-        let api_base_url = std::env::var("GITHUB_API_BASE_URL")
-            .unwrap_or_else(|_| "https://api.github.com".into());
+        let api_base_url = std::env::var("GITHUB_API_BASE_URL").unwrap_or_else(|_| "https://api.github.com".into());
         let api_base_url = reqwest::Url::parse(&api_base_url).map_err(AppError::internal)?;
 
-        let uploads_base_url = std::env::var("GITHUB_UPLOADS_BASE_URL")
-            .unwrap_or_else(|_| "https://uploads.github.com".into());
         let uploads_base_url =
-            reqwest::Url::parse(&uploads_base_url).map_err(AppError::internal)?;
+            std::env::var("GITHUB_UPLOADS_BASE_URL").unwrap_or_else(|_| "https://uploads.github.com".into());
+        let uploads_base_url = reqwest::Url::parse(&uploads_base_url).map_err(AppError::internal)?;
 
         // Browser tests use a local OAuth endpoint. Release builds always use GitHub's endpoint, regardless of the
         // surrounding environment.
         #[cfg(debug_assertions)]
-        let oauth_base_url = std::env::var("GITHUB_TEST_OAUTH_BASE_URL")
-            .unwrap_or_else(|_| "https://github.com".into());
+        let oauth_base_url =
+            std::env::var("GITHUB_TEST_OAUTH_BASE_URL").unwrap_or_else(|_| "https://github.com".into());
         #[cfg(not(debug_assertions))]
         let oauth_base_url = "https://github.com".to_owned();
         let oauth_base_url = reqwest::Url::parse(&oauth_base_url).map_err(AppError::internal)?;
@@ -280,9 +278,7 @@ impl GithubClient {
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if is_image_redirect_allowed(attempt.url(), &image_origin)
-                    && attempt.previous().len() < 5
-                {
+                if is_image_redirect_allowed(attempt.url(), &image_origin) && attempt.previous().len() < 5 {
                     attempt.follow()
                 } else {
                     attempt.stop()
@@ -373,9 +369,8 @@ impl GithubClient {
             "variables": { "owner": owner, "name": name, "number": number },
         });
         let url = self.api_url("/graphql")?;
-        let response: GraphqlResponse<DuplicateLookup> = self
-            .request_json_url(Method::POST, url, &token, Some(&query))
-            .await?;
+        let response: GraphqlResponse<DuplicateLookup> =
+            self.request_json_url(Method::POST, url, &token, Some(&query)).await?;
         if let Some(errors) = response.errors {
             tracing::warn!(
                 event = "github.duplicate_lookup_failed",
@@ -488,20 +483,13 @@ impl GithubClient {
             .await
     }
 
-    pub async fn verify_team_membership(
-        &self,
-        token: &str,
-        authorization_team: &str,
-        login: &str,
-    ) -> Result<()> {
+    pub async fn verify_team_membership(&self, token: &str, authorization_team: &str, login: &str) -> Result<()> {
         let path = team_membership_path(authorization_team, login);
         let membership: TeamMembership = self
             .request_json(Method::GET, &path, token, Option::<&()>::None)
             .await
             .map_err(|error| match error {
-                AppError::NotFound(_) | AppError::PermissionDenied(_) => {
-                    AppError::PermissionDenied("Access denied")
-                }
+                AppError::NotFound(_) | AppError::PermissionDenied(_) => AppError::PermissionDenied("Access denied"),
                 other => other,
             })?;
 
@@ -529,16 +517,10 @@ impl GithubClient {
 
     pub async fn issue(&self, token: &str, repository: &str, number: i64) -> Result<GithubIssue> {
         let path = format!("/repos/{repository}/issues/{number}");
-        self.request_json(Method::GET, &path, token, Option::<&()>::None)
-            .await
+        self.request_json(Method::GET, &path, token, Option::<&()>::None).await
     }
 
-    pub async fn search_issues(
-        &self,
-        token: &str,
-        repository: &str,
-        query: &str,
-    ) -> Result<Vec<GithubIssue>> {
+    pub async fn search_issues(&self, token: &str, repository: &str, query: &str) -> Result<Vec<GithubIssue>> {
         let mut url = self.api_url("/search/issues")?;
         url.query_pairs_mut()
             .append_pair("q", &format!("repo:{repository} is:issue {query}"))
@@ -567,24 +549,13 @@ impl GithubClient {
         Ok(response.items)
     }
 
-    pub async fn pull_request(
-        &self,
-        token: &str,
-        repository: &str,
-        number: i64,
-    ) -> Result<GithubPullRequest> {
+    pub async fn pull_request(&self, token: &str, repository: &str, number: i64) -> Result<GithubPullRequest> {
         let path = format!("/repos/{repository}/pulls/{number}");
-        self.request_json(Method::GET, &path, token, Option::<&()>::None)
-            .await
+        self.request_json(Method::GET, &path, token, Option::<&()>::None).await
     }
 
     /// Commits that match the query: the one it names, when it's a commit hash, or else those whose messages match.
-    pub async fn search_commits(
-        &self,
-        token: &str,
-        repository: &str,
-        query: &str,
-    ) -> Result<Vec<GithubCommit>> {
+    pub async fn search_commits(&self, token: &str, repository: &str, query: &str) -> Result<Vec<GithubCommit>> {
         if is_commit_hash_prefix(query) {
             return Ok(vec![self.commit(token, repository, query).await?]);
         }
@@ -599,24 +570,13 @@ impl GithubClient {
         Ok(response.items)
     }
 
-    pub async fn commit(
-        &self,
-        token: &str,
-        repository: &str,
-        reference: &str,
-    ) -> Result<GithubCommit> {
+    pub async fn commit(&self, token: &str, repository: &str, reference: &str) -> Result<GithubCommit> {
         let path = format!("/repos/{repository}/commits/{reference}");
-        self.request_json(Method::GET, &path, token, Option::<&()>::None)
-            .await
+        self.request_json(Method::GET, &path, token, Option::<&()>::None).await
     }
 
     /// Whether the repository's default branch contains the commit.
-    pub async fn default_branch_contains(
-        &self,
-        token: &str,
-        repository: &str,
-        sha: &str,
-    ) -> Result<bool> {
+    pub async fn default_branch_contains(&self, token: &str, repository: &str, sha: &str) -> Result<bool> {
         let branch = self.default_branch(token, repository).await?;
         self.branch_contains(token, repository, &branch, sha).await
     }
@@ -630,13 +590,7 @@ impl GithubClient {
     }
 
     /// Whether the branch contains the commit.
-    pub async fn branch_contains(
-        &self,
-        token: &str,
-        repository: &str,
-        branch: &str,
-        sha: &str,
-    ) -> Result<bool> {
+    pub async fn branch_contains(&self, token: &str, repository: &str, branch: &str, sha: &str) -> Result<bool> {
         // The comparison runs from the branch to the commit: A commit the branch contains is behind it, or is its tip.
         let path = format!("/repos/{repository}/compare/{branch}...{sha}");
         let comparison: GithubComparison = self
@@ -654,17 +608,8 @@ impl GithubClient {
         labels: &[String],
     ) -> Result<GithubIssue> {
         let path = format!("/repos/{repository}/issues");
-        self.request_json(
-            Method::POST,
-            &path,
-            token,
-            Some(&NewIssue {
-                title,
-                body,
-                labels,
-            }),
-        )
-        .await
+        self.request_json(Method::POST, &path, token, Some(&NewIssue { title, body, labels }))
+            .await
     }
 
     /// Upload an image the way dragging it into an issue on github.com does, and return the address to embed in
@@ -800,12 +745,7 @@ impl GithubClient {
         Ok((content_type, bytes))
     }
 
-    pub async fn verify_private_text_issue_field(
-        &self,
-        token: &str,
-        organization: &str,
-        field_id: i64,
-    ) -> Result<()> {
+    pub async fn verify_private_text_issue_field(&self, token: &str, organization: &str, field_id: i64) -> Result<()> {
         let path = format!("/orgs/{organization}/issue-fields");
         let url = self.api_url(&path)?;
         let fields: Vec<GithubIssueField> = self
@@ -816,9 +756,7 @@ impl GithubClient {
             .find(|field| field.id == field_id)
             .ok_or(AppError::Conflict("GitHub Reports field was not found"))?;
 
-        if field.data_type != "text"
-            || field.visibility.as_deref() != Some("organization_members_only")
-        {
+        if field.data_type != "text" || field.visibility.as_deref() != Some("organization_members_only") {
             return Err(AppError::Conflict(
                 "GitHub Reports field must be an organization-only text field",
             ));
@@ -851,13 +789,7 @@ impl GithubClient {
         Ok(())
     }
 
-    async fn request_json<T, B>(
-        &self,
-        method: Method,
-        path: &str,
-        token: &str,
-        body: Option<&B>,
-    ) -> Result<T>
+    async fn request_json<T, B>(&self, method: Method, path: &str, token: &str, body: Option<&B>) -> Result<T>
     where
         T: DeserializeOwned,
         B: Serialize + ?Sized,
@@ -929,9 +861,7 @@ fn is_image_redirect_allowed(target: &reqwest::Url, github: &reqwest::Url) -> bo
     target.scheme() == "https"
         && target.port().is_none()
         && target.username().is_empty()
-        && target
-            .host_str()
-            .is_some_and(|host| host.ends_with(".amazonaws.com"))
+        && target.host_str().is_some_and(|host| host.ends_with(".amazonaws.com"))
 }
 
 /// The content types that are served as an image, which keeps anything else GitHub may send from being shown.
@@ -943,12 +873,7 @@ fn image_content_type(content_type: &str) -> Option<&'static str> {
 
 fn is_attachment_url(url: &str) -> bool {
     url.strip_prefix("https://github.com/user-attachments/assets/")
-        .is_some_and(|id| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        })
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))
 }
 
 fn team_membership_path(authorization_team: &str, login: &str) -> String {
@@ -967,9 +892,7 @@ async fn decode_github_response<T: DeserializeOwned>(response: reqwest::Response
             Err(AppError::PermissionDenied("GitHub denied the request"))
         }
         StatusCode::TOO_MANY_REQUESTS => Err(AppError::RateLimited),
-        StatusCode::UNPROCESSABLE_ENTITY => Err(AppError::InvalidRequest(
-            "GitHub rejected the issue contents",
-        )),
+        StatusCode::UNPROCESSABLE_ENTITY => Err(AppError::InvalidRequest("GitHub rejected the issue contents")),
         _ => Err(AppError::Unavailable),
     }
 }
@@ -978,16 +901,12 @@ async fn decode_github_response<T: DeserializeOwned>(response: reqwest::Response
 mod tests {
     use std::collections::HashMap;
 
-    use super::{
-        DuplicateLookup, GithubClient, GraphqlResponse, is_attachment_url, team_membership_path,
-    };
+    use super::{DuplicateLookup, GithubClient, GraphqlResponse, is_attachment_url, team_membership_path};
 
     #[test]
     fn image_redirects_only_go_to_github_or_amazon_storage() {
         let github = reqwest::Url::parse("https://github.com").unwrap();
-        let allowed = |target: &str| {
-            super::is_image_redirect_allowed(&reqwest::Url::parse(target).unwrap(), &github)
-        };
+        let allowed = |target: &str| super::is_image_redirect_allowed(&reqwest::Url::parse(target).unwrap(), &github);
 
         assert!(allowed("https://github.com/user-attachments/assets/x"));
         assert!(allowed(
@@ -1036,27 +955,26 @@ mod tests {
 
     #[test]
     fn github_duplicate_lookup_includes_the_canonical_issue() {
-        let response: GraphqlResponse<DuplicateLookup> =
-            serde_json::from_value(serde_json::json!({
-                "data": {
-                    "repository": {
-                        "issue": {
-                            "stateReason": "DUPLICATE",
-                            "duplicateOf": {
-                                "__typename": "Issue",
-                                "databaseId": 123,
-                                "number": 42,
-                                "title": "Canonical issue",
-                                "body": "Details",
-                                "url": "https://github.com/LadybirdBrowser/ladybird/issues/42",
-                                "state": "OPEN",
-                                "updatedAt": "2026-09-18T08:00:00Z"
-                            }
+        let response: GraphqlResponse<DuplicateLookup> = serde_json::from_value(serde_json::json!({
+            "data": {
+                "repository": {
+                    "issue": {
+                        "stateReason": "DUPLICATE",
+                        "duplicateOf": {
+                            "__typename": "Issue",
+                            "databaseId": 123,
+                            "number": 42,
+                            "title": "Canonical issue",
+                            "body": "Details",
+                            "url": "https://github.com/LadybirdBrowser/ladybird/issues/42",
+                            "state": "OPEN",
+                            "updatedAt": "2026-09-18T08:00:00Z"
                         }
                     }
                 }
-            }))
-            .expect("decode GitHub GraphQL response");
+            }
+        }))
+        .expect("decode GitHub GraphQL response");
 
         let source = response.data.unwrap().repository.unwrap().issue.unwrap();
         assert_eq!(source.state_reason.as_deref(), Some("DUPLICATE"));
@@ -1075,17 +993,12 @@ mod tests {
 
     #[test]
     fn authorization_url_does_not_request_legacy_oauth_scopes() {
-        let client = GithubClient::new(
-            "client-id".into(),
-            "client-secret".into(),
-            "upload-token".into(),
-        )
-        .expect("create GitHub client");
+        let client = GithubClient::new("client-id".into(), "client-secret".into(), "upload-token".into())
+            .expect("create GitHub client");
         let authorization_url = client
             .authorization_url("https://reports.example/auth/callback", "state-token")
             .expect("build authorization URL");
-        let authorization_url =
-            reqwest::Url::parse(&authorization_url).expect("parse authorization URL");
+        let authorization_url = reqwest::Url::parse(&authorization_url).expect("parse authorization URL");
         let parameters = authorization_url
             .query_pairs()
             .map(|(key, value)| (key.into_owned(), value.into_owned()))
@@ -1095,18 +1008,12 @@ mod tests {
             authorization_url.as_str().split('?').next(),
             Some("https://github.com/login/oauth/authorize")
         );
-        assert_eq!(
-            parameters.get("client_id").map(String::as_str),
-            Some("client-id")
-        );
+        assert_eq!(parameters.get("client_id").map(String::as_str), Some("client-id"));
         assert_eq!(
             parameters.get("redirect_uri").map(String::as_str),
             Some("https://reports.example/auth/callback")
         );
-        assert_eq!(
-            parameters.get("state").map(String::as_str),
-            Some("state-token")
-        );
+        assert_eq!(parameters.get("state").map(String::as_str), Some("state-token"));
         assert!(!parameters.contains_key("scope"));
     }
 }
