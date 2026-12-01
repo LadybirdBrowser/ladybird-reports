@@ -216,7 +216,11 @@ pub struct IssueSummary {
 pub struct PotentialIssueMatch {
     pub id: IssueId,
     pub title: String,
+    pub state: IssueState,
     pub github_state: GithubLinkState,
+    pub fixed_in_version: Option<String>,
+    /// When the release named by `fixed_in_version` was published.
+    pub fixed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]
