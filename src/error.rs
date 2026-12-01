@@ -65,9 +65,7 @@ impl AppError {
             Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::DeadlineExceeded => StatusCode::REQUEST_TIMEOUT,
-            Self::Unavailable | Self::Database(_) | Self::Io(_) | Self::Internal(_) => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            Self::Unavailable | Self::Database(_) | Self::Io(_) | Self::Internal(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -105,8 +103,7 @@ impl IntoResponse for AppError {
             );
         }
 
-        let mut response =
-            (status, Json(json!({ "error": self.public_message() }))).into_response();
+        let mut response = (status, Json(json!({ "error": self.public_message() }))).into_response();
 
         if status == StatusCode::TOO_MANY_REQUESTS {
             response

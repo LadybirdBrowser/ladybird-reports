@@ -120,14 +120,9 @@ pub fn stack_fingerprint(
         .to_ascii_uppercase();
 
     let mut digest = Sha256::new();
-    for component in [
-        kind.as_str(),
-        &process,
-        &signal,
-        &failure.unwrap_or_default(),
-    ]
-    .into_iter()
-    .chain(frames.iter().take(SIGNATURE_FRAMES).map(String::as_str))
+    for component in [kind.as_str(), &process, &signal, &failure.unwrap_or_default()]
+        .into_iter()
+        .chain(frames.iter().take(SIGNATURE_FRAMES).map(String::as_str))
     {
         digest.update(component.as_bytes());
         digest.update([0]);
@@ -239,11 +234,7 @@ fn bare_symbol(symbol: &str) -> &str {
         _ => symbol,
     };
 
-    symbol
-        .trim()
-        .strip_prefix("(inlined) ")
-        .unwrap_or(symbol)
-        .trim()
+    symbol.trim().strip_prefix("(inlined) ").unwrap_or(symbol).trim()
 }
 
 /// The name of the function a frame is in, without its namespace, parameters, template arguments or return type, so
@@ -305,10 +296,7 @@ fn demangled(symbol: &str) -> String {
             }
             b'B' => index += symbol[index..].find('_').map_or(bytes.len(), |end| end + 1),
             b'0'..=b'9' => {
-                let digits = bytes[index..]
-                    .iter()
-                    .take_while(|byte| byte.is_ascii_digit())
-                    .count();
+                let digits = bytes[index..].iter().take_while(|byte| byte.is_ascii_digit()).count();
                 let length = symbol[index..index + digits].parse::<usize>().unwrap_or(0);
                 // A `_` separates the length from a name that starts with `_`.
                 let start = index + digits + usize::from(bytes.get(index + digits) == Some(&b'_'));
@@ -375,8 +363,7 @@ fn is_generic_frame(symbol: &str) -> bool {
 
     let symbol = bare_symbol(symbol);
 
-    matches!(symbol, "_main" | "main" | "_start")
-        || PREFIXES.iter().any(|prefix| symbol.starts_with(prefix))
+    matches!(symbol, "_main" | "main" | "_start") || PREFIXES.iter().any(|prefix| symbol.starts_with(prefix))
 }
 
 #[cfg(test)]
@@ -406,8 +393,7 @@ mod tests {
             "#0 1234567890abcdef 0x999 Web::Window::close() at /b/WebContent\n\
              #1 1234567890abcdef 0xaaa Web::Page::destroy() at /b/WebContent",
         );
-        let sign =
-            |parsed, signal| stack_fingerprint(ReportKind::Crash, None, Some(signal), None, parsed);
+        let sign = |parsed, signal| stack_fingerprint(ReportKind::Crash, None, Some(signal), None, parsed);
 
         assert_eq!(first.frame_keys, ["close", "destroy"]);
         assert_eq!(first.frame_keys, second.frame_keys);
@@ -448,13 +434,11 @@ mod tests {
     }
 
     fn fixture(name: &str) -> Fixture {
-        serde_json::from_str::<Vec<Fixture>>(include_str!(
-            "../../tests/fixtures/stack-signatures.json"
-        ))
-        .expect("fixtures are valid JSON")
-        .into_iter()
-        .find(|fixture| fixture.name == name)
-        .unwrap_or_else(|| panic!("no fixture named {name}"))
+        serde_json::from_str::<Vec<Fixture>>(include_str!("../../tests/fixtures/stack-signatures.json"))
+            .expect("fixtures are valid JSON")
+            .into_iter()
+            .find(|fixture| fixture.name == name)
+            .unwrap_or_else(|| panic!("no fixture named {name}"))
     }
 
     fn signature(name: &str) -> Option<String> {
@@ -464,10 +448,7 @@ mod tests {
             ReportKind::parse(&fixture.kind).expect("a report kind"),
             fixture.process.as_deref(),
             fixture.signal.as_deref(),
-            fixture
-                .failure_reason
-                .as_deref()
-                .filter(|reason| !reason.is_empty()),
+            fixture.failure_reason.as_deref().filter(|reason| !reason.is_empty()),
             &parse_stack_trace(&fixture.stack),
         )
     }
@@ -508,10 +489,7 @@ mod tests {
     #[test]
     fn a_failure_with_the_same_message_in_the_same_file_is_the_same_crash() {
         // The crash site is not in the stack, and the event loop around it varies.
-        assert_same_crash(&[
-            "panic_computed_3606",
-            "panic_computed_3606_other_event_loop_path",
-        ]);
+        assert_same_crash(&["panic_computed_3606", "panic_computed_3606_other_event_loop_path"]);
 
         // Different builds, and a source line that moved between them.
         assert_same_crash(&["panic_mod_1133_linux", "panic_mod_1133_linux_other_build"]);
@@ -524,10 +502,7 @@ mod tests {
 
     #[test]
     fn clients_that_write_symbols_differently_agree() {
-        assert_same_crash(&[
-            "webgl_connection_old_symbols",
-            "webgl_connection_new_symbols",
-        ]);
+        assert_same_crash(&["webgl_connection_old_symbols", "webgl_connection_new_symbols"]);
     }
 
     #[test]
@@ -548,17 +523,8 @@ mod tests {
 
     #[test]
     fn a_failure_reason_alone_is_enough_for_a_signature() {
-        let empty =
-            parse_stack_trace("Native stack (binary build ID, object address):\n#0 unavailable");
-        let sign = |reason| {
-            stack_fingerprint(
-                ReportKind::Crash,
-                Some("WebContent"),
-                Some("SIGABRT"),
-                reason,
-                &empty,
-            )
-        };
+        let empty = parse_stack_trace("Native stack (binary build ID, object address):\n#0 unavailable");
+        let sign = |reason| stack_fingerprint(ReportKind::Crash, Some("WebContent"), Some("SIGABRT"), reason, &empty);
 
         assert!(sign(Some("Verification failed: x at Libraries/A.cpp:1")).is_some());
         assert_ne!(
@@ -663,8 +629,7 @@ mod tests {
     #[test]
     fn failure_keys_ignore_numbers_and_lines() {
         assert_eq!(
-            failure_key("Verification failed: a <= b at Libraries/LibIPC/Message.cpp:49")
-                .as_deref(),
+            failure_key("Verification failed: a <= b at Libraries/LibIPC/Message.cpp:49").as_deref(),
             Some("verification failed: a <= b@Libraries/LibIPC/Message.cpp")
         );
         assert_eq!(

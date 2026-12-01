@@ -56,8 +56,7 @@ pub fn verify_challenge(key: &[u8; 32], token: &str) -> Result<ChallengeClaims> 
         .decode(encoded_payload)
         .map_err(|_| AppError::InvalidRequest("Invalid challenge token"))?;
 
-    serde_json::from_slice(&payload)
-        .map_err(|_| AppError::InvalidRequest("Invalid challenge token"))
+    serde_json::from_slice(&payload).map_err(|_| AppError::InvalidRequest("Invalid challenge token"))
 }
 
 pub fn proof_is_valid(token: &str, nonce: u64, expected_work: u64) -> bool {

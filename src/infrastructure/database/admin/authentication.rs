@@ -101,12 +101,7 @@ impl AdminDatabase {
     /// The account is not a maintainer, so it cannot be the audit actor and is identified in the details instead. Any
     /// GitHub account can trigger this, so repeats from one account within `window_seconds` are not recorded again;
     /// otherwise a single account could push real entries out of the log. A window of zero records every denial.
-    pub async fn record_denied_sign_in(
-        &self,
-        github_id: i64,
-        login: &str,
-        window_seconds: u64,
-    ) -> Result<()> {
+    pub async fn record_denied_sign_in(&self, github_id: i64, login: &str, window_seconds: u64) -> Result<()> {
         sqlx::query(
             "INSERT INTO audit_events (action, details)
              SELECT $4::text, jsonb_build_object('github_id', $1::bigint, 'login', $2::text)
@@ -150,10 +145,7 @@ impl AdminDatabase {
     }
 
     /// The sessions whose GitHub access token expires within `refresh_before` and can be rotated.
-    pub async fn sessions_with_expiring_tokens(
-        &self,
-        refresh_before: chrono::Duration,
-    ) -> Result<Vec<String>> {
+    pub async fn sessions_with_expiring_tokens(&self, refresh_before: chrono::Duration) -> Result<Vec<String>> {
         sqlx::query_scalar(
             "SELECT token_hash
              FROM sessions
@@ -170,10 +162,7 @@ impl AdminDatabase {
     /// One session for each person who has a session due for a membership check: one whose last check is older than
     /// `verified_before`. The session is the one used last among those whose GitHub token is still valid, as its token
     /// is the freshest.
-    pub async fn due_session_per_user(
-        &self,
-        verified_before: chrono::Duration,
-    ) -> Result<Vec<SessionRecord>> {
+    pub async fn due_session_per_user(&self, verified_before: chrono::Duration) -> Result<Vec<SessionRecord>> {
         sqlx::query_as(
             "SELECT DISTINCT ON (sessions.github_id)
                 sessions.github_id,
@@ -201,11 +190,7 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn extend_session(
-        &self,
-        token_hash: &str,
-        lifetime: chrono::Duration,
-    ) -> Result<bool> {
+    pub async fn extend_session(&self, token_hash: &str, lifetime: chrono::Duration) -> Result<bool> {
         let expires_at = Utc::now() + lifetime;
         let result = sqlx::query(
             "UPDATE sessions SET expires_at = $2
@@ -252,8 +237,7 @@ impl AdminDatabase {
 
         let encrypted_refresh_token: Option<String> = row.get("encrypted_refresh_token");
         let refresh_expires_at: Option<chrono::DateTime<Utc>> = row.get("refresh_token_expires_at");
-        let (Some(encrypted_refresh_token), Some(refresh_expires_at)) =
-            (encrypted_refresh_token, refresh_expires_at)
+        let (Some(encrypted_refresh_token), Some(refresh_expires_at)) = (encrypted_refresh_token, refresh_expires_at)
         else {
             return Ok(Some(encrypted_access_token));
         };
@@ -264,11 +248,9 @@ impl AdminDatabase {
 
         let refresh_token = cipher.decrypt(&encrypted_refresh_token)?;
         let tokens = github.refresh_user_token(&refresh_token).await?;
-        let (Some(new_refresh_token), Some(access_lifetime), Some(refresh_lifetime)) = (
-            tokens.refresh_token,
-            tokens.expires_in,
-            tokens.refresh_token_expires_in,
-        ) else {
+        let (Some(new_refresh_token), Some(access_lifetime), Some(refresh_lifetime)) =
+            (tokens.refresh_token, tokens.expires_in, tokens.refresh_token_expires_in)
+        else {
             return Err(crate::error::AppError::Unavailable);
         };
 

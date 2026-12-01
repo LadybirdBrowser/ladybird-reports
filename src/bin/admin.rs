@@ -35,12 +35,8 @@ async fn run() -> Result<()> {
     let reporting_database_url = std::env::var("REPORTING_DATABASE_URL").ok();
     let secret_cipher = SecretCipher::new(read_secret("SESSION_ENCRYPTION_KEY")?);
 
-    let (pool, bootstrap) = initialize_database(
-        &admin_database_url,
-        reporting_database_url.as_deref(),
-        &secret_cipher,
-    )
-    .await?;
+    let (pool, bootstrap) =
+        initialize_database(&admin_database_url, reporting_database_url.as_deref(), &secret_cipher).await?;
 
     if bootstrap.generated_reporting_database_url.is_some() {
         tracing::warn!(
@@ -49,10 +45,9 @@ async fn run() -> Result<()> {
         );
     }
 
-    let attachments = FileAttachmentStore::open(
-        std::env::var("ATTACHMENT_ROOT").unwrap_or_else(|_| "./data/attachments".into()),
-    )
-    .await?;
+    let attachments =
+        FileAttachmentStore::open(std::env::var("ATTACHMENT_ROOT").unwrap_or_else(|_| "./data/attachments".into()))
+            .await?;
     let github = GithubClient::new(
         required_environment("GITHUB_CLIENT_ID")?,
         required_environment("GITHUB_CLIENT_SECRET")?,
@@ -71,8 +66,7 @@ async fn run() -> Result<()> {
         .transpose()?;
     let database = AdminDatabase::from_pool(pool);
     let configuration_listener = database.start_configuration_cache().await?;
-    let discord_notifications =
-        DiscordNotificationService::new(database.clone(), DiscordClient::new()?);
+    let discord_notifications = DiscordNotificationService::new(database.clone(), DiscordClient::new()?);
     let state = AdminState {
         database,
         attachments,
@@ -189,10 +183,7 @@ async fn run_github_duplicates(state: AdminState) {
                         .github
                         .duplicate_of(job.installation_id, &job.repository, job.number)
                         .await?;
-                    state
-                        .database
-                        .finish_github_duplicate(&job, canonical.as_ref())
-                        .await
+                    state.database.finish_github_duplicate(&job, canonical.as_ref()).await
                 }
                 .await;
 
@@ -213,8 +204,7 @@ async fn run_github_duplicates(state: AdminState) {
                             attempt = job.attempt_count,
                             ?error,
                         );
-                        if let Err(retry_error) = state.database.retry_github_duplicate(&job).await
-                        {
+                        if let Err(retry_error) = state.database.retry_github_duplicate(&job).await {
                             tracing::warn!(event = "github.duplicate_retry_failed", ?retry_error);
                         }
                     }
@@ -299,8 +289,7 @@ async fn run_maintenance(state: AdminState) {
                                 sessions_deleted = result.sessions_deleted,
                                 oauth_states_deleted = result.oauth_states_deleted,
                                 submission_sources_deleted = result.submission_sources_deleted,
-                                inactive_source_blocks_deleted =
-                                    result.inactive_source_blocks_deleted,
+                                inactive_source_blocks_deleted = result.inactive_source_blocks_deleted,
                                 audit_events_deleted = result.audit_events_deleted,
                                 report_shares_deleted = result.report_shares_deleted,
                                 reports_deleted,
@@ -313,11 +302,7 @@ async fn run_maintenance(state: AdminState) {
                 configuration.maintenance.sweep_interval_seconds
             }
             Err(error) => {
-                tracing::warn!(
-                    event = "maintenance.configuration_failed",
-                    ?error,
-                    service = "admin",
-                );
+                tracing::warn!(event = "maintenance.configuration_failed", ?error, service = "admin",);
                 900
             }
         };

@@ -8,9 +8,8 @@ pub const APPLICATION_VERSION: &str = match option_env!("LADYBIRD_REPORTS_VERSIO
 };
 
 pub fn initialize_tracing() {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        "ladybird_reports=info,admin=info,public_api=info,migrate=info,tower_http=info".into()
-    });
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "ladybird_reports=info,admin=info,public_api=info,migrate=info,tower_http=info".into());
 
     tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -33,9 +32,7 @@ pub fn listen_address(name: &str, default: &str) -> Result<SocketAddr> {
 
 pub async fn shutdown_signal() {
     let interrupt = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
+        tokio::signal::ctrl_c().await.expect("failed to install Ctrl+C handler");
     };
 
     #[cfg(unix)]

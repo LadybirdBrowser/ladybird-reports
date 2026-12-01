@@ -104,9 +104,7 @@ impl AdminDatabase {
         transaction.commit().await?;
         let kind: ReportKind = row.get("kind");
         let client_version: String = row.get("client_version");
-        let title = self
-            .generated_report_title(report_id, kind, &client_version)
-            .await?;
+        let title = self.generated_report_title(report_id, kind, &client_version).await?;
         let notification = PendingDiscordNotification {
             report_id,
             lease_id,

@@ -148,11 +148,7 @@ mod tests {
                 fix_url: None,
             },
             fields: vec![
-                field(
-                    "url",
-                    FieldKind::Url,
-                    json!("https://example.test/a?token=secret#top"),
-                ),
+                field("url", FieldKind::Url, json!("https://example.test/a?token=secret#top")),
                 field("stack", FieldKind::StackTrace, json!(STACK)),
                 field("signal_number", FieldKind::Number, json!(11)),
                 field("flag", FieldKind::Boolean, json!(true)),
@@ -184,8 +180,7 @@ mod tests {
     #[test]
     fn the_document_holds_every_field_under_its_own_name_and_parses_back() {
         let document = document(&details());
-        let parsed: serde_yaml_ng::Value =
-            serde_yaml_ng::from_str(&document).expect("the document is valid YAML");
+        let parsed: serde_yaml_ng::Value = serde_yaml_ng::from_str(&document).expect("the document is valid YAML");
 
         assert!(parsed["notice"].as_str().unwrap().contains("untrusted"));
         assert_eq!(parsed["report"]["kind"].as_str(), Some("web_compat"));
@@ -198,10 +193,7 @@ mod tests {
         // type, and numbers and booleans.
         let fields = &parsed["fields"];
         assert_eq!(fields.as_mapping().unwrap().len(), 7);
-        assert_eq!(
-            fields["url"].as_str(),
-            Some("https://example.test/a?token=secret#top")
-        );
+        assert_eq!(fields["url"].as_str(), Some("https://example.test/a?token=secret#top"));
         assert_eq!(fields["stack"].as_str(), Some(STACK));
         assert_eq!(fields["signal_number"].as_i64(), Some(11));
         assert_eq!(fields["flag"].as_bool(), Some(true));
@@ -232,11 +224,7 @@ mod tests {
     fn nothing_that_identifies_the_submitter_is_included() {
         let document = document(&details());
 
-        for word in [
-            "source_client_key",
-            "submission_source",
-            "has_submission_source",
-        ] {
+        for word in ["source_client_key", "submission_source", "has_submission_source"] {
             assert!(!document.contains(word), "{word}");
         }
     }

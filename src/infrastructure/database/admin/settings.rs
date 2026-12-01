@@ -8,8 +8,7 @@ use sqlx::Row;
 
 use crate::{
     domain::{
-        AuditAction, FieldDefinition, FieldKind, RuntimeConfiguration, is_valid_field_key,
-        setting_invalidates_sessions,
+        AuditAction, FieldDefinition, FieldKind, RuntimeConfiguration, is_valid_field_key, setting_invalidates_sessions,
     },
     error::{AppError, Result},
     infrastructure::database::AdminDatabase,
@@ -24,8 +23,7 @@ impl AdminDatabase {
         }
 
         let record = self.configuration_record().await?;
-        let configuration: RuntimeConfiguration =
-            serde_json::from_value(record.value).map_err(AppError::internal)?;
+        let configuration: RuntimeConfiguration = serde_json::from_value(record.value).map_err(AppError::internal)?;
 
         configuration.validate()?;
         Ok(Arc::new(configuration))
@@ -42,20 +40,15 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn update_configuration(
-        &self,
-        configuration: &RuntimeConfiguration,
-        actor: i64,
-    ) -> Result<()> {
+    pub async fn update_configuration(&self, configuration: &RuntimeConfiguration, actor: i64) -> Result<()> {
         configuration.validate()?;
 
         let value = serde_json::to_value(configuration).map_err(AppError::internal)?;
         let mut transaction = self.pool.begin().await?;
-        let previous: Value = sqlx::query_scalar(
-            "SELECT value FROM runtime_configuration WHERE singleton = true FOR UPDATE",
-        )
-        .fetch_one(&mut *transaction)
-        .await?;
+        let previous: Value =
+            sqlx::query_scalar("SELECT value FROM runtime_configuration WHERE singleton = true FOR UPDATE")
+                .fetch_one(&mut *transaction)
+                .await?;
         let changed = changed_configuration_paths(&previous, &value);
 
         if changed.is_empty() {
@@ -72,15 +65,10 @@ impl AdminDatabase {
         .execute(&mut *transaction)
         .await?;
 
-        if changed
-            .iter()
-            .any(|path| setting_invalidates_sessions(path))
-        {
+        if changed.iter().any(|path| setting_invalidates_sessions(path)) {
             // An authorization policy change must apply to sessions that were verified under the old team, including
             // the current session.
-            sqlx::query("DELETE FROM sessions")
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::query("DELETE FROM sessions").execute(&mut *transaction).await?;
         }
 
         insert_audit_event(
@@ -108,23 +96,16 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn upsert_field_definition(
-        &self,
-        key: &str,
-        label: &str,
-        kind: &FieldKind,
-        actor: i64,
-    ) -> Result<()> {
+    pub async fn upsert_field_definition(&self, key: &str, label: &str, kind: &FieldKind, actor: i64) -> Result<()> {
         validate_field_definition(key, label)?;
 
         let mut transaction = self.pool.begin().await?;
         lock_issue_operations(&mut transaction).await?;
 
-        let previous =
-            sqlx::query("SELECT label, kind FROM field_definitions WHERE key = $1 FOR UPDATE")
-                .bind(key)
-                .fetch_optional(&mut *transaction)
-                .await?;
+        let previous = sqlx::query("SELECT label, kind FROM field_definitions WHERE key = $1 FOR UPDATE")
+            .bind(key)
+            .fetch_optional(&mut *transaction)
+            .await?;
         let old = previous.as_ref().map(|row| {
             serde_json::json!({
                 "label": row.get::<String, _>("label"),
@@ -186,11 +167,10 @@ impl AdminDatabase {
         let mut transaction = self.pool.begin().await?;
         lock_issue_operations(&mut transaction).await?;
 
-        let existing_order = sqlx::query_scalar::<_, String>(
-            "SELECT key FROM field_definitions ORDER BY position, key FOR UPDATE",
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
+        let existing_order =
+            sqlx::query_scalar::<_, String>("SELECT key FROM field_definitions ORDER BY position, key FOR UPDATE")
+                .fetch_all(&mut *transaction)
+                .await?;
         let existing_keys = existing_order.iter().collect::<HashSet<_>>();
 
         if unique_keys != existing_keys {
@@ -235,11 +215,7 @@ impl AdminDatabase {
 
     /// Returns audit events newest first. `before_id` continues a listing from the last event of the previous page; ids
     /// only ever increase, so the cursor stays stable while new events are written.
-    pub async fn operations_page(
-        &self,
-        before_id: Option<i64>,
-        limit: i64,
-    ) -> Result<Vec<super::AuditEvent>> {
+    pub async fn operations_page(&self, before_id: Option<i64>, limit: i64) -> Result<Vec<super::AuditEvent>> {
         sqlx::query_as(
             "SELECT
                 audit_events.id,

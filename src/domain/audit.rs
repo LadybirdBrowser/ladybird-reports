@@ -75,10 +75,7 @@ mod tests {
     fn entities_follow_the_action_family() {
         assert_eq!(AuditAction::IssueMerge.entity(), AuditEntity::Issue);
         assert_eq!(AuditAction::ReportUpdateState.entity(), AuditEntity::Report);
-        assert_eq!(
-            AuditAction::SubmissionSourceUpdateState.entity(),
-            AuditEntity::Report
-        );
+        assert_eq!(AuditAction::SubmissionSourceUpdateState.entity(), AuditEntity::Report);
     }
 
     #[test]

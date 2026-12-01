@@ -45,11 +45,7 @@ impl IssueSearch {
                     search.github_numbers.push(number);
                 }
                 "id" => {
-                    if value.is_empty()
-                        || !value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-                    {
+                    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b'-') {
                         return Err(AppError::InvalidRequest("Invalid issue ID filter"));
                     }
                     search.ids.push(value.to_ascii_lowercase());
@@ -67,14 +63,10 @@ mod tests {
 
     #[test]
     fn parses_issue_query_and_repeated_states() {
-        let search =
-            IssueSearch::parse("renderer state:unresolved state:needs_attention github:#4812")
-                .expect("valid issue search");
+        let search = IssueSearch::parse("renderer state:unresolved state:needs_attention github:#4812")
+            .expect("valid issue search");
         assert_eq!(search.terms, ["renderer"]);
-        assert_eq!(
-            search.states,
-            [IssueState::Unresolved, IssueState::NeedsAttention]
-        );
+        assert_eq!(search.states, [IssueState::Unresolved, IssueState::NeedsAttention]);
         assert_eq!(search.github_numbers, [4812]);
     }
 

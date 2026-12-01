@@ -71,9 +71,7 @@ impl IssueState {
     pub const fn tracking(link: GithubLinkState) -> Self {
         match link {
             GithubLinkState::Closed => Self::Resolved,
-            GithubLinkState::Missing | GithubLinkState::Moved | GithubLinkState::Unavailable => {
-                Self::NeedsAttention
-            }
+            GithubLinkState::Missing | GithubLinkState::Moved | GithubLinkState::Unavailable => Self::NeedsAttention,
             GithubLinkState::Unknown | GithubLinkState::Open => Self::Unresolved,
         }
     }
@@ -134,18 +132,9 @@ mod tests {
 
     #[test]
     fn github_state_decides_the_issue_state() {
-        assert_eq!(
-            IssueState::tracking(GithubLinkState::Open),
-            IssueState::Unresolved
-        );
-        assert_eq!(
-            IssueState::tracking(GithubLinkState::Unknown),
-            IssueState::Unresolved
-        );
-        assert_eq!(
-            IssueState::tracking(GithubLinkState::Closed),
-            IssueState::Resolved
-        );
+        assert_eq!(IssueState::tracking(GithubLinkState::Open), IssueState::Unresolved);
+        assert_eq!(IssueState::tracking(GithubLinkState::Unknown), IssueState::Unresolved);
+        assert_eq!(IssueState::tracking(GithubLinkState::Closed), IssueState::Resolved);
 
         for state in GithubLinkState::ALL {
             assert_eq!(

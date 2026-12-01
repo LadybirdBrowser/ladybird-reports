@@ -34,9 +34,7 @@ async fn index_until_it_fails(database: &AdminDatabase) -> Result<()> {
         }
 
         // Announcements already queued need no scans of their own: the scan that follows sees everything they refer to.
-        while let Ok(Ok(Some(_))) = tokio::time::timeout(Duration::ZERO, listener.try_recv()).await
-        {
-        }
+        while let Ok(Ok(Some(_))) = tokio::time::timeout(Duration::ZERO, listener.try_recv()).await {}
 
         let count = database.drain_pending_stack_traces(BACKLOG_PAUSE).await?;
         if count > 0 {

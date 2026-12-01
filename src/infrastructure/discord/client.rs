@@ -72,12 +72,11 @@ impl DiscordClient {
         message: &DiscordWebhookMessage,
         timeout: Duration,
     ) -> std::result::Result<DiscordDeliveryReceipt, DiscordDeliveryFailure> {
-        let mut webhook_url =
-            reqwest::Url::parse(webhook_url).map_err(|_| DiscordDeliveryFailure {
-                category: "configuration",
-                response_status: None,
-                retry_after_seconds: None,
-            })?;
+        let mut webhook_url = reqwest::Url::parse(webhook_url).map_err(|_| DiscordDeliveryFailure {
+            category: "configuration",
+            response_status: None,
+            retry_after_seconds: None,
+        })?;
         webhook_url.query_pairs_mut().append_pair("wait", "true");
 
         let response = self
@@ -103,9 +102,7 @@ impl DiscordClient {
     }
 }
 
-fn decode_response(
-    response: Response,
-) -> std::result::Result<DiscordDeliveryReceipt, DiscordDeliveryFailure> {
+fn decode_response(response: Response) -> std::result::Result<DiscordDeliveryReceipt, DiscordDeliveryFailure> {
     let status = response.status();
     let retry_after_seconds = duration_header(response.headers(), "retry-after");
 
@@ -153,8 +150,8 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::{
-        DiscordAllowedMentions, DiscordClient, DiscordDeliveryFailure, DiscordEmbed,
-        DiscordWebhookMessage, duration_header,
+        DiscordAllowedMentions, DiscordClient, DiscordDeliveryFailure, DiscordEmbed, DiscordWebhookMessage,
+        duration_header,
     };
 
     #[test]
@@ -187,9 +184,7 @@ mod tests {
             .expect("bind test webhook server");
         let address = listener.local_addr().expect("read test server address");
         let server = tokio::spawn(async move {
-            axum::serve(listener, app)
-                .await
-                .expect("serve test webhook request");
+            axum::serve(listener, app).await.expect("serve test webhook request");
         });
 
         DiscordClient::new()
@@ -222,9 +217,7 @@ mod tests {
             .expect("bind test webhook server");
         let address = listener.local_addr().expect("read test server address");
         let server = tokio::spawn(async move {
-            axum::serve(listener, app)
-                .await
-                .expect("serve test webhook request");
+            axum::serve(listener, app).await.expect("serve test webhook request");
         });
 
         let failure = DiscordClient::new()

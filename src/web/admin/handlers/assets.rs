@@ -104,16 +104,9 @@ fn asset(name: &str) -> Option<&'static Asset> {
     ASSETS.iter().find(|asset| asset.name == name)
 }
 
-fn with_caching(
-    mut response: Response,
-    cache_control: &'static str,
-    etag: &HeaderValue,
-) -> Response {
+fn with_caching(mut response: Response, cache_control: &'static str, etag: &HeaderValue) -> Response {
     let headers = response.headers_mut();
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(cache_control),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
     headers.insert(header::ETAG, etag.clone());
     response
 }
@@ -152,8 +145,7 @@ pub async fn unversioned_asset(Path(name): Path<String>, headers: HeaderMap) -> 
 }
 
 fn asset_etag(body: impl AsRef<[u8]>) -> HeaderValue {
-    HeaderValue::from_str(&format!("\"{}\"", sha256_hex(body)))
-        .expect("a SHA-256 digest is a valid ETag")
+    HeaderValue::from_str(&format!("\"{}\"", sha256_hex(body))).expect("a SHA-256 digest is a valid ETag")
 }
 
 fn etag_matches(candidates: &HeaderValue, current: &HeaderValue) -> bool {
@@ -193,9 +185,6 @@ mod tests {
             &current,
         ));
         assert!(etag_matches(&HeaderValue::from_static("*"), &current));
-        assert!(!etag_matches(
-            &HeaderValue::from_static("\"old\""),
-            &current,
-        ));
+        assert!(!etag_matches(&HeaderValue::from_static("\"old\""), &current,));
     }
 }

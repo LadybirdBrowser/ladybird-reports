@@ -104,9 +104,7 @@ fn validate_qualifier(key: &str, value: &str) -> Result<()> {
         return Err(AppError::InvalidRequest("Invalid report search qualifier"));
     }
 
-    if key.eq_ignore_ascii_case("state")
-        && ReportState::parse(&value.to_ascii_lowercase()).is_none()
-    {
+    if key.eq_ignore_ascii_case("state") && ReportState::parse(&value.to_ascii_lowercase()).is_none() {
         return Err(AppError::InvalidRequest("Invalid report state filter"));
     }
 
@@ -120,8 +118,7 @@ mod tests {
     #[test]
     fn parses_terms_and_qualified_values() {
         let search =
-            ReportSearch::parse(r#"navigation platform:linux kind:crash build:"Release ASan""#)
-                .expect("valid search");
+            ReportSearch::parse(r#"navigation platform:linux kind:crash build:"Release ASan""#).expect("valid search");
 
         assert_eq!(search.terms, ["navigation"]);
         assert_eq!(

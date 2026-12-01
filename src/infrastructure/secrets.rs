@@ -10,8 +10,7 @@ use chacha20poly1305::{
 use crate::error::{AppError, Result};
 
 pub fn read_secret(name: &str) -> Result<[u8; 32]> {
-    let encoded = std::env::var(name)
-        .map_err(|_| AppError::Internal(anyhow::anyhow!("{name} is required")))?;
+    let encoded = std::env::var(name).map_err(|_| AppError::Internal(anyhow::anyhow!("{name} is required")))?;
 
     let bytes = STANDARD
         .decode(encoded)
@@ -59,9 +58,7 @@ impl SecretCipher {
     }
 
     pub fn decrypt(&self, encoded: &str) -> Result<String> {
-        let bytes = URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(|_| AppError::Unavailable)?;
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| AppError::Unavailable)?;
 
         if bytes.len() < 12 {
             return Err(AppError::Unavailable);
@@ -70,9 +67,7 @@ impl SecretCipher {
         let (nonce, ciphertext) = bytes.split_at(12);
         let nonce = Nonce::try_from(nonce).map_err(|_| AppError::Unavailable)?;
         let cipher = ChaCha20Poly1305::new((&self.key).into());
-        let plaintext = cipher
-            .decrypt(&nonce, ciphertext)
-            .map_err(|_| AppError::Unavailable)?;
+        let plaintext = cipher.decrypt(&nonce, ciphertext).map_err(|_| AppError::Unavailable)?;
 
         String::from_utf8(plaintext).map_err(|_| AppError::Unavailable)
     }
@@ -87,10 +82,7 @@ mod tests {
         let cipher = SecretCipher::new([7; 32]);
         let encrypted = cipher.encrypt("secret").expect("encrypt secret");
 
-        assert_eq!(
-            cipher.decrypt(&encrypted).expect("decrypt secret"),
-            "secret"
-        );
+        assert_eq!(cipher.decrypt(&encrypted).expect("decrypt secret"), "secret");
         assert!(SecretCipher::new([8; 32]).decrypt(&encrypted).is_err());
     }
 }

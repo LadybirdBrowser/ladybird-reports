@@ -4,8 +4,8 @@ use sqlx::postgres::PgListener;
 
 use crate::{
     domain::{
-        AuditAction, IssueId, ReportId, ReportKind, ReportState, STACK_SIGNATURE_VERSION,
-        parse_stack_trace, stack_fingerprint,
+        AuditAction, IssueId, ReportId, ReportKind, ReportState, STACK_SIGNATURE_VERSION, parse_stack_trace,
+        stack_fingerprint,
     },
     error::Result,
     infrastructure::database::AdminDatabase,
@@ -21,10 +21,7 @@ const STACK_INDEX_BATCH_SIZE: usize = 50;
 const STACK_INDEX_CHANNEL: &str = "ladybird_reports_stack_index";
 
 impl AdminDatabase {
-    pub async fn potential_issue_matches(
-        &self,
-        report_id: ReportId,
-    ) -> Result<Vec<PotentialIssueMatch>> {
+    pub async fn potential_issue_matches(&self, report_id: ReportId) -> Result<Vec<PotentialIssueMatch>> {
         sqlx::query_as(
             "SELECT issues.id, issues.title, issues.github_state
              FROM report_stack_signatures AS source
@@ -119,9 +116,7 @@ impl AdminDatabase {
     /// Rebuild a bounded batch. Old signatures are replaced when the algorithm changes. A full batch
     /// (`STACK_INDEX_BATCH_SIZE`) means more may be waiting.
     pub async fn index_pending_stack_traces(&self) -> Result<usize> {
-        let pending = self
-            .stack_traces_to_index(None, STACK_INDEX_BATCH_SIZE as i64)
-            .await?;
+        let pending = self.stack_traces_to_index(None, STACK_INDEX_BATCH_SIZE as i64).await?;
         let count = pending.len();
         self.store_stack_signatures(pending).await?;
         Ok(count)
@@ -132,11 +127,7 @@ impl AdminDatabase {
         self.store_stack_signatures(pending).await
     }
 
-    async fn stack_traces_to_index(
-        &self,
-        report_id: Option<ReportId>,
-        limit: i64,
-    ) -> Result<Vec<PendingStackTrace>> {
+    async fn stack_traces_to_index(&self, report_id: Option<ReportId>, limit: i64) -> Result<Vec<PendingStackTrace>> {
         sqlx::query_as(
             "SELECT reports.id AS report_id, reports.kind, reports.auto_match_eligible,
                     traces.text,
@@ -218,12 +209,10 @@ impl AdminDatabase {
                         .await?;
                 }
 
-                sqlx::query(
-                    "UPDATE report_stack_signatures SET matched_at = now() WHERE report_id = $1",
-                )
-                .bind(trace.report_id)
-                .execute(&mut *transaction)
-                .await?;
+                sqlx::query("UPDATE report_stack_signatures SET matched_at = now() WHERE report_id = $1")
+                    .bind(trace.report_id)
+                    .execute(&mut *transaction)
+                    .await?;
             }
 
             transaction.commit().await?;
@@ -299,9 +288,7 @@ impl AdminDatabase {
                 )
                 .await?;
 
-                if let Some(previous_state) =
-                    previous_state.filter(|state| *state != ReportState::Confirmed)
-                {
+                if let Some(previous_state) = previous_state.filter(|state| *state != ReportState::Confirmed) {
                     insert_audit_event(
                         &mut **transaction,
                         None,

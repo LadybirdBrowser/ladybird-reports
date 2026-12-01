@@ -64,10 +64,7 @@ pub async fn issue_options(
     let tracked_issues = tracked_issues?;
     let github_issues = github_results(github_issues, "issues");
 
-    let github_numbers = github_issues
-        .iter()
-        .map(|issue| issue.number)
-        .collect::<Vec<_>>();
+    let github_numbers = github_issues.iter().map(|issue| issue.number).collect::<Vec<_>>();
     let linked_issues = state
         .database
         .issues_linked_to_github_numbers(&configuration.github.repository, &github_numbers)
@@ -90,11 +87,7 @@ pub async fn issue_options(
             badge: format!("{} reports", issue.report_count),
             badge_tone: if resolved { "resolved" } else { "assigned" },
             footnote: format!("Tracked since {}", issue.created_at.format("%d %b %Y")),
-            group: Some(if resolved {
-                RESOLVED_ISSUES
-            } else {
-                TRACKED_ISSUES
-            }),
+            group: Some(if resolved { RESOLVED_ISSUES } else { TRACKED_ISSUES }),
         });
     }
 
@@ -113,11 +106,7 @@ pub async fn issue_options(
                     badge: "Tracked".into(),
                     badge_tone: if resolved { "resolved" } else { "assigned" },
                     footnote: "Already tracked in Reports".into(),
-                    group: Some(if resolved {
-                        RESOLVED_ISSUES
-                    } else {
-                        TRACKED_ISSUES
-                    }),
+                    group: Some(if resolved { RESOLVED_ISSUES } else { TRACKED_ISSUES }),
                 });
             }
             continue;
@@ -161,11 +150,7 @@ async fn commits_on_default_branch(
     if commits.is_empty() {
         return commits;
     }
-    let branch = match tokio::time::timeout(
-        GITHUB_SEARCH_TIMEOUT,
-        state.github.default_branch(token, repository),
-    )
-    .await
+    let branch = match tokio::time::timeout(GITHUB_SEARCH_TIMEOUT, state.github.default_branch(token, repository)).await
     {
         Ok(Ok(branch)) => branch,
         Ok(Err(error)) => {
@@ -219,9 +204,7 @@ pub async fn fix_options(
         return Err(AppError::InvalidRequest("Fix search is too long"));
     }
     if query.is_empty() {
-        return Ok(Json(EntitySearchResponse {
-            results: Vec::new(),
-        }));
+        return Ok(Json(EntitySearchResponse { results: Vec::new() }));
     }
 
     let configuration = state.database.configuration().await?;
@@ -230,9 +213,7 @@ pub async fn fix_options(
     let (pull_requests, commits) = tokio::join!(
         tokio::time::timeout(
             GITHUB_SEARCH_TIMEOUT,
-            state
-                .github
-                .search_merged_pull_requests(&token, repository, query),
+            state.github.search_merged_pull_requests(&token, repository, query),
         ),
         tokio::time::timeout(
             GITHUB_SEARCH_TIMEOUT,
@@ -243,11 +224,7 @@ pub async fn fix_options(
     // that's looked up in the configured repository: Only that repository's results are offered.
     let pull_requests = github_results(pull_requests, "pull_requests")
         .into_iter()
-        .filter(|pull_request| {
-            pull_request
-                .html_url
-                .contains(&format!("/{repository}/pull/"))
-        })
+        .filter(|pull_request| pull_request.html_url.contains(&format!("/{repository}/pull/")))
         .collect::<Vec<_>>();
     let commits = github_results(commits, "commits")
         .into_iter()
@@ -284,11 +261,7 @@ pub async fn fix_options(
     Ok(Json(EntitySearchResponse { results }))
 }
 
-pub(super) async fn ensure_github_reports_link(
-    state: &AdminState,
-    session: &Session,
-    issue_id: IssueId,
-) -> Result<()> {
+pub(super) async fn ensure_github_reports_link(state: &AdminState, session: &Session, issue_id: IssueId) -> Result<()> {
     let configuration = state.database.configuration().await?;
     let Some(field_id) = configuration.github.reports_issue_field_id else {
         return Ok(());
@@ -323,13 +296,7 @@ pub(super) async fn ensure_github_reports_link(
         .await?;
     state
         .github
-        .add_issue_field_link(
-            &token,
-            &issue.github_repository,
-            issue.github_number,
-            field_id,
-            &link,
-        )
+        .add_issue_field_link(&token, &issue.github_repository, issue.github_number, field_id, &link)
         .await?;
     state
         .database

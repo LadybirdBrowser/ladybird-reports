@@ -35,19 +35,13 @@ pub async fn limit_public_request(
     let client_address = resolve_client_address(peer.ip(), request.headers(), &configuration)?;
     let client_key = keyed_address(&state, client_address);
 
-    if state
-        .database
-        .source_has_active_rate_limit(&client_key)
-        .await?
-    {
+    if state.database.source_has_active_rate_limit(&client_key).await? {
         return Err(AppError::RateLimited);
     }
 
     enforce_limits(&state, &configuration, &client_key, request.uri().path()).await?;
 
-    request
-        .extensions_mut()
-        .insert(ClientAddress { key: client_key });
+    request.extensions_mut().insert(ClientAddress { key: client_key });
 
     Ok(next.run(request).await)
 }
@@ -85,14 +79,7 @@ async fn enforce_limits(
         )
     };
 
-    consume(
-        state,
-        &format!("{category}:minute:{client_key}"),
-        per_minute,
-        60,
-        burst,
-    )
-    .await?;
+    consume(state, &format!("{category}:minute:{client_key}"), per_minute, 60, burst).await?;
 
     consume(
         state,
@@ -104,13 +91,7 @@ async fn enforce_limits(
     .await
 }
 
-async fn consume(
-    state: &PublicState,
-    key: &str,
-    refill_count: u32,
-    refill_seconds: u32,
-    capacity: u32,
-) -> Result<()> {
+async fn consume(state: &PublicState, key: &str, refill_count: u32, refill_seconds: u32, capacity: u32) -> Result<()> {
     let accepted = state
         .database
         .consume_rate_limit(key, refill_count, refill_seconds, capacity)
@@ -123,11 +104,7 @@ async fn consume(
     Ok(())
 }
 
-fn resolve_client_address(
-    peer: IpAddr,
-    headers: &HeaderMap,
-    configuration: &RuntimeConfiguration,
-) -> Result<IpAddr> {
+fn resolve_client_address(peer: IpAddr, headers: &HeaderMap, configuration: &RuntimeConfiguration) -> Result<IpAddr> {
     let trusted = |address: &IpAddr| {
         configuration
             .trusted_networks
@@ -169,8 +146,8 @@ fn resolve_client_address(
 
 fn keyed_address(state: &PublicState, address: IpAddr) -> String {
     let address = normalize_address(address);
-    let mut mac = Hmac::<Sha256>::new_from_slice(state.client_address_key.as_ref())
-        .expect("HMAC accepts a 32-byte key");
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(state.client_address_key.as_ref()).expect("HMAC accepts a 32-byte key");
 
     mac.update(address.as_bytes());
     hex::encode(mac.finalize().into_bytes())
@@ -203,8 +180,8 @@ mod tests {
         headers.insert("x-forwarded-for", "8.8.8.8".parse().unwrap());
 
         let peer = "127.0.0.1".parse().unwrap();
-        let resolved = resolve_client_address(peer, &headers, &RuntimeConfiguration::default())
-            .expect("resolve address");
+        let resolved =
+            resolve_client_address(peer, &headers, &RuntimeConfiguration::default()).expect("resolve address");
 
         assert_eq!(resolved, peer);
     }
@@ -218,14 +195,10 @@ mod tests {
         configuration.resolve_trusted_networks(&HashMap::new());
 
         let mut headers = HeaderMap::new();
-        headers.insert(
-            "x-forwarded-for",
-            "1.1.1.1, 8.8.8.8, 10.0.0.2".parse().unwrap(),
-        );
+        headers.insert("x-forwarded-for", "1.1.1.1, 8.8.8.8, 10.0.0.2".parse().unwrap());
 
         let resolved =
-            resolve_client_address("10.0.0.1".parse().unwrap(), &headers, &configuration)
-                .expect("resolve address");
+            resolve_client_address("10.0.0.1".parse().unwrap(), &headers, &configuration).expect("resolve address");
 
         assert_eq!(resolved, "8.8.8.8".parse::<IpAddr>().unwrap());
     }
@@ -233,37 +206,27 @@ mod tests {
     #[test]
     fn trusts_the_addresses_a_proxy_host_name_resolved_to() {
         let mut configuration = RuntimeConfiguration {
-            trusted_proxies: vec![
-                "coolify-proxy".parse().unwrap(),
-                "10.200.0.2/32".parse().unwrap(),
-            ],
+            trusted_proxies: vec!["coolify-proxy".parse().unwrap(), "10.200.0.2/32".parse().unwrap()],
             ..RuntimeConfiguration::default()
         };
         configuration.resolve_trusted_networks(&HashMap::from([(
             "coolify-proxy".to_owned(),
-            vec![
-                "172.16.1.6".parse().unwrap(),
-                "fd44:d044:fd92::6".parse().unwrap(),
-            ],
+            vec!["172.16.1.6".parse().unwrap(), "fd44:d044:fd92::6".parse().unwrap()],
         )]));
 
         let mut headers = HeaderMap::new();
-        headers.insert(
-            "x-forwarded-for",
-            "203.0.113.9, 10.200.0.2".parse().unwrap(),
-        );
+        headers.insert("x-forwarded-for", "203.0.113.9, 10.200.0.2".parse().unwrap());
 
         for proxy in ["172.16.1.6", "fd44:d044:fd92::6"] {
-            let resolved = resolve_client_address(proxy.parse().unwrap(), &headers, &configuration)
-                .expect("resolve address");
+            let resolved =
+                resolve_client_address(proxy.parse().unwrap(), &headers, &configuration).expect("resolve address");
 
             assert_eq!(resolved, "203.0.113.9".parse::<IpAddr>().unwrap());
         }
 
         // The proxy moved to an address nobody resolved: nothing is trusted.
         let resolved =
-            resolve_client_address("172.16.1.7".parse().unwrap(), &headers, &configuration)
-                .expect("resolve address");
+            resolve_client_address("172.16.1.7".parse().unwrap(), &headers, &configuration).expect("resolve address");
 
         assert_eq!(resolved, "172.16.1.7".parse::<IpAddr>().unwrap());
     }

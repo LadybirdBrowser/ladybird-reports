@@ -2,8 +2,7 @@ use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::{
     domain::{
-        AuditAction, GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState,
-        ReportId, ReportState,
+        AuditAction, GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState, ReportId, ReportState,
     },
     error::{AppError, Result},
     infrastructure::{
@@ -13,8 +12,8 @@ use crate::{
 };
 
 use super::{
-    GithubIssueAssignment, GithubIssueLink, IssueDetails, IssueRecord, IssueStateCounts,
-    IssueSummary, ReportSummary, insert_audit_event, lock_issue_operations, reports::in_lock_order,
+    GithubIssueAssignment, GithubIssueLink, IssueDetails, IssueRecord, IssueStateCounts, IssueSummary, ReportSummary,
+    insert_audit_event, lock_issue_operations, reports::in_lock_order,
 };
 
 impl AdminDatabase {
@@ -55,9 +54,7 @@ impl AdminDatabase {
         );
 
         if !search.states.is_empty() {
-            sql.push(" AND issues.state = ANY(")
-                .push_bind(&search.states)
-                .push(")");
+            sql.push(" AND issues.state = ANY(").push_bind(&search.states).push(")");
         }
         if !search.github_numbers.is_empty() {
             sql.push(" AND (issues.github_number = ANY(")
@@ -220,9 +217,7 @@ impl AdminDatabase {
         let description = issue.body.as_deref().unwrap_or_default();
         validate_issue_text(&issue.title, description)?;
         if issue.state != GithubIssueState::Open || !issue.belongs_to_repository(repository) {
-            return Err(AppError::Conflict(
-                "GitHub issue is not open in this repository",
-            ));
+            return Err(AppError::Conflict("GitHub issue is not open in this repository"));
         }
 
         self.sync_github_issue(repository, issue, Some(actor), GithubSyncSource::Assignment)
@@ -355,11 +350,7 @@ impl AdminDatabase {
         };
         let (reports, events) = tokio::try_join!(load_reports, self.audit_events(issue_id.0))?;
 
-        Ok(Some(IssueDetails {
-            issue,
-            reports,
-            events,
-        }))
+        Ok(Some(IssueDetails { issue, reports, events }))
     }
 
     pub async fn find_issue(&self, issue_id: IssueId) -> Result<Option<IssueRecord>> {
@@ -387,12 +378,7 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn unlink_report_from_issue(
-        &self,
-        issue_id: IssueId,
-        report_id: ReportId,
-        actor: i64,
-    ) -> Result<()> {
+    pub async fn unlink_report_from_issue(&self, issue_id: IssueId, report_id: ReportId, actor: i64) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
         lock_issue_operations(&mut transaction).await?;
 
@@ -456,36 +442,23 @@ impl AdminDatabase {
         .await?;
 
         if previous_state != ReportState::Triage {
-            self.audit_report_state_change(
-                transaction,
-                report_id,
-                actor,
-                previous_state,
-                ReportState::Triage,
-                None,
-            )
-            .await?;
+            self.audit_report_state_change(transaction, report_id, actor, previous_state, ReportState::Triage, None)
+                .await?;
         }
         Ok(())
     }
 
-    pub async fn reject_issue(
-        &self,
-        issue_id: IssueId,
-        actor: i64,
-        report_action: IssueReportAction,
-    ) -> Result<u64> {
+    pub async fn reject_issue(&self, issue_id: IssueId, actor: i64, report_action: IssueReportAction) -> Result<u64> {
         let reject_reports = report_action == IssueReportAction::Reject;
         let mut transaction = self.pool.begin().await?;
         lock_issue_operations(&mut transaction).await?;
 
-        let previous_state: IssueState = sqlx::query_scalar(
-            "SELECT state FROM issues WHERE id = $1 AND state <> 'rejected' FOR UPDATE",
-        )
-        .bind(issue_id)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(AppError::NotFound("Issue not found"))?;
+        let previous_state: IssueState =
+            sqlx::query_scalar("SELECT state FROM issues WHERE id = $1 AND state <> 'rejected' FOR UPDATE")
+                .bind(issue_id)
+                .fetch_optional(&mut *transaction)
+                .await?
+                .ok_or(AppError::NotFound("Issue not found"))?;
 
         let result = sqlx::query(
             "UPDATE issues
@@ -582,9 +555,7 @@ impl AdminDatabase {
 
 pub(crate) fn validate_issue_text(title: &str, description: &str) -> Result<()> {
     if title.trim().is_empty() || title.chars().count() > 256 {
-        return Err(AppError::InvalidRequest(
-            "Issue title must be 1 to 256 characters",
-        ));
+        return Err(AppError::InvalidRequest("Issue title must be 1 to 256 characters"));
     }
 
     if description.chars().count() > 256 * 1024 {

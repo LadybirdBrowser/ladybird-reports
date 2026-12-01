@@ -41,10 +41,7 @@ impl Navigation {
             login: session.login.clone(),
             csrf_token: session.csrf_token.clone(),
             application_version: crate::runtime::APPLICATION_VERSION,
-            bootstrap_reporting_database_url: state
-                .bootstrap_reporting_database_url
-                .as_deref()
-                .map(str::to_owned),
+            bootstrap_reporting_database_url: state.bootstrap_reporting_database_url.as_deref().map(str::to_owned),
         }
     }
 }
@@ -76,24 +73,15 @@ pub async fn start_github_login(
 ) -> Result<Response> {
     let configuration = state.database.configuration().await?;
     let state_token = random_token();
-    let return_to = query
-        .next
-        .as_deref()
-        .and_then(validated_return_to)
-        .unwrap_or("/");
+    let return_to = query.next.as_deref().and_then(validated_return_to).unwrap_or("/");
 
     state
         .database
         .store_oauth_state(&hash_secret(&state_token), return_to)
         .await?;
 
-    let redirect_uri = format!(
-        "{}/auth/callback",
-        configuration.admin_base_url.trim_end_matches('/')
-    );
-    let authorization_url = state
-        .github
-        .authorization_url(&redirect_uri, &state_token)?;
+    let redirect_uri = format!("{}/auth/callback", configuration.admin_base_url.trim_end_matches('/'));
+    let authorization_url = state.github.authorization_url(&redirect_uri, &state_token)?;
 
     let secure = configuration.admin_base_url.starts_with("https:");
     let mut response = Redirect::to(&authorization_url).into_response();
@@ -156,20 +144,12 @@ pub async fn github_callback(
         if matches!(error, AppError::PermissionDenied(_)) {
             if let Err(audit_error) = state
                 .database
-                .record_denied_sign_in(
-                    user.id,
-                    &user.login,
-                    configuration.audit.denied_sign_in_window_seconds,
-                )
+                .record_denied_sign_in(user.id, &user.login, configuration.audit.denied_sign_in_window_seconds)
                 .await
             {
                 tracing::warn!(event = "session.denied_audit_failed", ?audit_error);
             }
-            tracing::warn!(
-                event = "session.denied",
-                github_id = user.id,
-                login = user.login
-            );
+            tracing::warn!(event = "session.denied", github_id = user.id, login = user.login);
         }
 
         return Err(error);
@@ -256,17 +236,10 @@ pub async fn logout(
     Ok(response)
 }
 
-pub(super) fn session_cookie(
-    name: &str,
-    value: &str,
-    max_age_seconds: i64,
-    secure: bool,
-) -> String {
+pub(super) fn session_cookie(name: &str, value: &str, max_age_seconds: i64, secure: bool) -> String {
     let secure_attribute = if secure { "; Secure" } else { "" };
 
-    format!(
-        "{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_seconds}{secure_attribute}"
-    )
+    format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_seconds}{secure_attribute}")
 }
 
 pub(super) fn validated_return_to(target: &str) -> Option<&str> {
@@ -280,10 +253,7 @@ pub(super) fn validated_return_to(target: &str) -> Option<&str> {
     }
 
     let uri = target.parse::<Uri>().ok()?;
-    if uri.scheme().is_some()
-        || uri.authority().is_some()
-        || uri.path_and_query()?.as_str() != target
-    {
+    if uri.scheme().is_some() || uri.authority().is_some() || uri.path_and_query()?.as_str() != target {
         return None;
     }
 
@@ -297,8 +267,7 @@ pub(super) fn validated_return_to(target: &str) -> Option<&str> {
 
 pub(super) fn url_with_next(path: &str, next: &str) -> String {
     let base = format!("https://reports.invalid{path}");
-    let url = reqwest::Url::parse_with_params(&base, &[("next", next)])
-        .expect("static internal path is valid");
+    let url = reqwest::Url::parse_with_params(&base, &[("next", next)]).expect("static internal path is valid");
     format!("{path}?{}", url.query().expect("next parameter exists"))
 }
 
@@ -326,8 +295,7 @@ mod tests {
     #[test]
     fn login_link_preserves_path_and_query() {
         let link = url_with_next("/auth/github", "/reports/123?source=discord&view=raw");
-        let url = reqwest::Url::parse(&format!("https://reports.invalid{link}"))
-            .expect("internal login link is valid");
+        let url = reqwest::Url::parse(&format!("https://reports.invalid{link}")).expect("internal login link is valid");
         assert_eq!(
             url.query_pairs().find(|(key, _)| key == "next").unwrap().1,
             "/reports/123?source=discord&view=raw"

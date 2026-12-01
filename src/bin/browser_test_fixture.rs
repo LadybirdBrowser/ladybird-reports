@@ -1,9 +1,6 @@
 use ladybird_reports::{
     application::backfill_failure_reasons,
-    domain::{
-        AttachmentId, AuditAction, IssueId, ReportId, ReportKind, SubmissionId, UploadId,
-        sha256_hex,
-    },
+    domain::{AttachmentId, AuditAction, IssueId, ReportId, ReportKind, SubmissionId, UploadId, sha256_hex},
     error::Result,
     infrastructure::{
         SecretCipher,
@@ -128,16 +125,8 @@ async fn main() -> Result<()> {
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(REPORT_ID.parse::<ReportId>().expect("valid fixture UUIDv7"))
-    .bind(
-        SUBMISSION_ID
-            .parse::<SubmissionId>()
-            .expect("valid fixture UUIDv7"),
-    )
-    .bind(
-        STAGING_ID
-            .parse::<UploadId>()
-            .expect("valid fixture UUIDv7"),
-    )
+    .bind(SUBMISSION_ID.parse::<SubmissionId>().expect("valid fixture UUIDv7"))
+    .bind(STAGING_ID.parse::<UploadId>().expect("valid fixture UUIDv7"))
     .execute(&mut *transaction)
     .await?;
 
@@ -167,17 +156,11 @@ async fn main() -> Result<()> {
     .bind(serde_json::json!("macOS"))
     .bind(serde_json::json!("arm64"))
     .bind(serde_json::json!("SIGABRT"))
-    .bind(serde_json::json!(
-        "<script>window.fixtureWasExecuted = true</script>"
-    ))
-    .bind(serde_json::json!(
-        "654cf9b187384fa8855eac4fbafaa70e75497083"
-    ))
+    .bind(serde_json::json!("<script>window.fixtureWasExecuted = true</script>"))
+    .bind(serde_json::json!("654cf9b187384fa8855eac4fbafaa70e75497083"))
     .bind(serde_json::json!("debug"))
     .bind(serde_json::json!("AppleClang 21.0.0.21000101"))
-    .bind(serde_json::json!(
-        "https://example.test/checkout?step=payment"
-    ))
+    .bind(serde_json::json!("https://example.test/checkout?step=payment"))
     .bind(serde_json::json!([
         { "id": "gpu_painting", "process": "Compositor", "state": "Enabled", "forced": false, "reason": "" },
         {
@@ -224,11 +207,7 @@ async fn main() -> Result<()> {
         tokio::fs::remove_dir_all(&attachment_directory).await?;
     }
     tokio::fs::create_dir_all(&attachment_directory).await?;
-    tokio::fs::write(
-        attachment_directory.join(attachment_id.to_string()),
-        &attachment_bytes,
-    )
-    .await?;
+    tokio::fs::write(attachment_directory.join(attachment_id.to_string()), &attachment_bytes).await?;
     sqlx::query(
         "INSERT INTO attachments
             (id, report_id, client_reference, name, media_type, size, sha256, storage_key)
@@ -246,11 +225,7 @@ async fn main() -> Result<()> {
     // A tall screenshot, to show that it is shrunk to fit instead of taking over the page.
     let screenshot_id = AttachmentId::new();
     let screenshot_bytes = tall_screenshot_png()?;
-    tokio::fs::write(
-        attachment_directory.join(screenshot_id.to_string()),
-        &screenshot_bytes,
-    )
-    .await?;
+    tokio::fs::write(attachment_directory.join(screenshot_id.to_string()), &screenshot_bytes).await?;
     sqlx::query(
         "INSERT INTO attachments
             (id, report_id, client_reference, name, media_type, size, sha256, storage_key)
@@ -464,9 +439,7 @@ async fn main() -> Result<()> {
 
     // Exercise the same backfill used for reports submitted before deployment.
     let database = AdminDatabase::from_pool(pool);
-    database
-        .drain_pending_stack_traces(std::time::Duration::ZERO)
-        .await?;
+    database.drain_pending_stack_traces(std::time::Duration::ZERO).await?;
     let attachments = FileAttachmentStore::open(required_environment("ATTACHMENT_ROOT")?).await?;
     while backfill_failure_reasons(&database, &attachments).await? == FAILURE_REASON_BATCH_SIZE {}
 

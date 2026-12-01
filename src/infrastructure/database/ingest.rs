@@ -7,9 +7,9 @@ use sqlx::{PgPool, Row};
 
 use crate::{
     domain::{
-        AttachmentId, AttachmentReference, ChallengeClaims, FieldDefinition, FieldValue, ReportId,
-        ReportManifest, RuntimeConfiguration, STACK_SIGNATURE_VERSION, StorageState, SubmissionId,
-        UploadId, parse_stack_trace, stack_fingerprint, submitted_stack_trace,
+        AttachmentId, AttachmentReference, ChallengeClaims, FieldDefinition, FieldValue, ReportId, ReportManifest,
+        RuntimeConfiguration, STACK_SIGNATURE_VERSION, StorageState, SubmissionId, UploadId, parse_stack_trace,
+        stack_fingerprint, submitted_stack_trace,
     },
     error::{AppError, Result},
 };
@@ -95,8 +95,7 @@ impl IngestDatabase {
             .fetch_one(&self.pool)
             .await?;
 
-        let mut configuration: RuntimeConfiguration =
-            serde_json::from_value(value).map_err(AppError::internal)?;
+        let mut configuration: RuntimeConfiguration = serde_json::from_value(value).map_err(AppError::internal)?;
 
         configuration.validate()?;
 
@@ -144,24 +143,20 @@ impl IngestDatabase {
         refill_seconds: u32,
         capacity: u32,
     ) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT consume_rate_limit($1, $2, $3, $4)")
-                .bind(key)
-                .bind(refill_count as f64)
-                .bind(refill_seconds as f64)
-                .bind(capacity as f64)
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar("SELECT consume_rate_limit($1, $2, $3, $4)")
+            .bind(key)
+            .bind(refill_count as f64)
+            .bind(refill_seconds as f64)
+            .bind(capacity as f64)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     pub async fn source_has_active_rate_limit(&self, client_key: &str) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT source_has_active_rate_limit($1)")
-                .bind(client_key)
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar("SELECT source_has_active_rate_limit($1)")
+            .bind(client_key)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     pub async fn acquire_upload_lease(
@@ -172,16 +167,14 @@ impl IngestDatabase {
         global_limit: u32,
         lifetime_seconds: u64,
     ) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT acquire_upload_lease($1, $2, $3, $4, $5)")
-                .bind(upload_id)
-                .bind(client_key)
-                .bind(per_client_limit as i32)
-                .bind(global_limit as i32)
-                .bind(lifetime_seconds as i32)
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar("SELECT acquire_upload_lease($1, $2, $3, $4, $5)")
+            .bind(upload_id)
+            .bind(client_key)
+            .bind(per_client_limit as i32)
+            .bind(global_limit as i32)
+            .bind(lifetime_seconds as i32)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     pub async fn release_upload_lease(&self, upload_id: UploadId) -> Result<()> {
@@ -193,11 +186,7 @@ impl IngestDatabase {
         Ok(())
     }
 
-    pub async fn find_receipt(
-        &self,
-        submission_id: SubmissionId,
-        digest: &str,
-    ) -> Result<Option<ReportReceipt>> {
+    pub async fn find_receipt(&self, submission_id: SubmissionId, digest: &str) -> Result<Option<ReportReceipt>> {
         let row = sqlx::query(
             "SELECT *
              FROM find_report_receipt($1, $2)
@@ -211,10 +200,7 @@ impl IngestDatabase {
         row.map(receipt_from_row).transpose()
     }
 
-    pub async fn accept_report(
-        &self,
-        request: AcceptReportRequest<'_>,
-    ) -> Result<AcceptReportOutcome> {
+    pub async fn accept_report(&self, request: AcceptReportRequest<'_>) -> Result<AcceptReportOutcome> {
         let report_id = ReportId::new();
         let mut transaction = self.pool.begin().await?;
 
@@ -304,10 +290,7 @@ impl IngestDatabase {
             "existing" => {
                 transaction.commit().await?;
                 let receipt = self
-                    .find_receipt(
-                        request.manifest.submission_id,
-                        &request.claims.manifest_digest,
-                    )
+                    .find_receipt(request.manifest.submission_id, &request.claims.manifest_digest)
                     .await?
                     .expect("existing outcome has a receipt");
 
@@ -319,9 +302,7 @@ impl IngestDatabase {
             }
             "challenge_rejected" => {
                 transaction.rollback().await?;
-                Err(AppError::Conflict(
-                    "Challenge expired, invalid, or already consumed",
-                ))
+                Err(AppError::Conflict("Challenge expired, invalid, or already consumed"))
             }
             "invalid_payload" => {
                 transaction.rollback().await?;
@@ -333,18 +314,12 @@ impl IngestDatabase {
         }
     }
 
-    pub async fn mark_storage_ready(
-        &self,
-        report_id: ReportId,
-        upload_id: UploadId,
-    ) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT mark_report_storage_ready($1, $2)")
-                .bind(report_id)
-                .bind(upload_id)
-                .fetch_one(&self.pool)
-                .await?,
-        )
+    pub async fn mark_storage_ready(&self, report_id: ReportId, upload_id: UploadId) -> Result<bool> {
+        Ok(sqlx::query_scalar("SELECT mark_report_storage_ready($1, $2)")
+            .bind(report_id)
+            .bind(upload_id)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     pub async fn pending_storage(&self) -> Result<Vec<(ReportId, UploadId)>> {
@@ -359,12 +334,10 @@ impl IngestDatabase {
     }
 
     pub async fn staging_upload_is_referenced(&self, upload_id: UploadId) -> Result<bool> {
-        Ok(
-            sqlx::query_scalar("SELECT staging_upload_is_referenced($1)")
-                .bind(upload_id)
-                .fetch_one(&self.pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar("SELECT staging_upload_is_referenced($1)")
+            .bind(upload_id)
+            .fetch_one(&self.pool)
+            .await?)
     }
 
     pub async fn sweep_expired_state(&self) -> Result<IngestionSweepResult> {

@@ -59,9 +59,7 @@ impl TryFrom<String> for AttachmentReference {
         if valid {
             Ok(Self(value))
         } else {
-            Err(
-                "attachment reference must be 1 to 64 ASCII letters, digits, hyphens or underscores",
-            )
+            Err("attachment reference must be 1 to 64 ASCII letters, digits, hyphens or underscores")
         }
     }
 }
@@ -85,11 +83,7 @@ impl AttachmentMediaType {
 }
 
 impl ReportManifest {
-    pub fn validate(
-        &self,
-        definitions: &HashMap<String, FieldDefinition>,
-        limits: &IngestionLimits,
-    ) -> Result<()> {
+    pub fn validate(&self, definitions: &HashMap<String, FieldDefinition>, limits: &IngestionLimits) -> Result<()> {
         if self.protocol != 1 {
             return Err(AppError::InvalidRequest("Unsupported report protocol"));
         }
@@ -110,10 +104,7 @@ impl ReportManifest {
         validate_fields(&self.fields, &references, definitions, limits)
     }
 
-    fn validate_attachments(
-        &self,
-        limits: &IngestionLimits,
-    ) -> Result<HashSet<&AttachmentReference>> {
+    fn validate_attachments(&self, limits: &IngestionLimits) -> Result<HashSet<&AttachmentReference>> {
         let mut references = HashSet::new();
         let mut total_size = 0_u64;
 
@@ -185,12 +176,7 @@ mod tests {
 
     #[test]
     fn attachment_references_are_short_tokens() {
-        for reference in [
-            "diagnostics",
-            "screenshot-1",
-            "stack_trace",
-            &"a".repeat(64),
-        ] {
+        for reference in ["diagnostics", "screenshot-1", "stack_trace", &"a".repeat(64)] {
             assert!(
                 AttachmentReference::try_from(reference.to_owned()).is_ok(),
                 "{reference}"

@@ -50,9 +50,7 @@ impl AdminDatabase {
         let old_url: String = current.get("github_url");
         let old_state: GithubLinkState = current.get("github_state");
         if !old_state.is_unreachable() {
-            return Err(AppError::Conflict(
-                "Current GitHub issue is still available",
-            ));
+            return Err(AppError::Conflict("Current GitHub issue is still available"));
         }
         if old_repository.eq_ignore_ascii_case(repository) && old_number == replacement.number {
             return Err(AppError::Conflict("This GitHub issue is already linked"));
@@ -82,9 +80,7 @@ impl AdminDatabase {
         .fetch_one(&mut *transaction)
         .await?;
         if already_linked {
-            return Err(AppError::Conflict(
-                "Replacement GitHub issue is already tracked",
-            ));
+            return Err(AppError::Conflict("Replacement GitHub issue is already tracked"));
         }
 
         sqlx::query(
@@ -171,9 +167,9 @@ impl AdminDatabase {
     ) -> Result<Option<IssueId>> {
         let description = issue.body.as_deref().unwrap_or_default();
         validate_issue_text(&issue.title, description)?;
-        let current_repository = issue.repository().ok_or(AppError::InvalidRequest(
-            "GitHub returned an invalid issue URL",
-        ))?;
+        let current_repository = issue
+            .repository()
+            .ok_or(AppError::InvalidRequest("GitHub returned an invalid issue URL"))?;
         let mut transaction = self.pool.begin().await?;
         let row = sqlx::query(
             "SELECT id, github_issue_id, github_state, title, description,
@@ -219,9 +215,7 @@ impl AdminDatabase {
             return Ok(Some(issue_id));
         }
         if source == GithubSyncSource::Webhook {
-            if issue.state == GithubIssueState::Closed
-                && issue.state_reason.as_deref() == Some("duplicate")
-            {
+            if issue.state == GithubIssueState::Closed && issue.state_reason.as_deref() == Some("duplicate") {
                 if let Some(installation_id) = installation_id {
                     sqlx::query(
                         "INSERT INTO github_duplicate_jobs (

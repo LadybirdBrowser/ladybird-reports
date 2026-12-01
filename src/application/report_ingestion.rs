@@ -4,9 +4,9 @@ use chrono::{Duration, Utc};
 
 use crate::{
     domain::{
-        AttachmentId, AttachmentReference, ChallengeClaims, ChallengeId, FieldDefinition, ReportId,
-        ReportManifest, RuntimeConfiguration, StorageState, UploadId, is_sha256_hex,
-        proof_is_valid, sha256_hex, sign_challenge, verify_challenge,
+        AttachmentId, AttachmentReference, ChallengeClaims, ChallengeId, FieldDefinition, ReportId, ReportManifest,
+        RuntimeConfiguration, StorageState, UploadId, is_sha256_hex, proof_is_valid, sha256_hex, sign_challenge,
+        verify_challenge,
     },
     error::{AppError, Result},
     infrastructure::{
@@ -38,11 +38,7 @@ pub enum PrepareSubmissionOutcome {
 }
 
 impl ReportIngestionService {
-    pub fn new(
-        database: IngestDatabase,
-        attachments: FileAttachmentStore,
-        proof_key: [u8; 32],
-    ) -> Self {
+    pub fn new(database: IngestDatabase, attachments: FileAttachmentStore, proof_key: [u8; 32]) -> Self {
         Self {
             database,
             attachments,
@@ -57,8 +53,7 @@ impl ReportIngestionService {
 
         let configuration = self.database.configuration().await?;
         let proof_configuration = &configuration.proof_of_work;
-        let expiry =
-            Utc::now() + Duration::seconds(proof_configuration.challenge_lifetime_seconds as i64);
+        let expiry = Utc::now() + Duration::seconds(proof_configuration.challenge_lifetime_seconds as i64);
 
         let claims = ChallengeClaims {
             version: 1,
@@ -69,9 +64,7 @@ impl ReportIngestionService {
         };
 
         let token = sign_challenge(&self.proof_key, &claims);
-        self.database
-            .issue_challenge(&claims, &sha256_hex(&token))
-            .await?;
+        self.database.issue_challenge(&claims, &sha256_hex(&token)).await?;
 
         Ok(IssuedChallenge {
             token,
@@ -89,9 +82,7 @@ impl ReportIngestionService {
         let claims = verify_challenge(&self.proof_key, challenge_token)?;
 
         if claims.version != 1 {
-            return Err(AppError::InvalidRequest(
-                "Unsupported proof-of-work version",
-            ));
+            return Err(AppError::InvalidRequest("Unsupported proof-of-work version"));
         }
 
         if !proof_is_valid(challenge_token, nonce, claims.expected_work) {
@@ -99,13 +90,11 @@ impl ReportIngestionService {
         }
 
         if sha256_hex(manifest_bytes) != claims.manifest_digest {
-            return Err(AppError::InvalidRequest(
-                "Manifest digest does not match challenge",
-            ));
+            return Err(AppError::InvalidRequest("Manifest digest does not match challenge"));
         }
 
-        let manifest: ReportManifest = serde_json::from_slice(manifest_bytes)
-            .map_err(|_| AppError::InvalidRequest("Invalid report manifest"))?;
+        let manifest: ReportManifest =
+            serde_json::from_slice(manifest_bytes).map_err(|_| AppError::InvalidRequest("Invalid report manifest"))?;
 
         if let Some(receipt) = self
             .database
@@ -133,17 +122,15 @@ impl ReportIngestionService {
         let upload_id = UploadId::new();
         let staging = self.attachments.begin_staging(upload_id).await?;
 
-        Ok(PrepareSubmissionOutcome::Ready(Box::new(
-            PreparedSubmission {
-                manifest,
-                attachment_ids,
-                upload_id,
-                staging,
-                claims,
-                token_hash: sha256_hex(challenge_token),
-                definitions,
-            },
-        )))
+        Ok(PrepareSubmissionOutcome::Ready(Box::new(PreparedSubmission {
+            manifest,
+            attachment_ids,
+            upload_id,
+            staging,
+            claims,
+            token_hash: sha256_hex(challenge_token),
+            definitions,
+        })))
     }
 
     pub async fn accept_submission(
@@ -193,14 +180,9 @@ impl ReportIngestionService {
             }
         };
 
-        self.attachments
-            .finalize(prepared.upload_id, report_id)
-            .await?;
+        self.attachments.finalize(prepared.upload_id, report_id).await?;
 
-        let marked_ready = self
-            .database
-            .mark_storage_ready(report_id, prepared.upload_id)
-            .await?;
+        let marked_ready = self.database.mark_storage_ready(report_id, prepared.upload_id).await?;
 
         if !marked_ready {
             return Err(AppError::Internal(anyhow::anyhow!(
@@ -252,10 +234,7 @@ impl ReportIngestionService {
         let pending = self.database.pending_storage().await?;
 
         if !pending.is_empty() {
-            tracing::info!(
-                event = "attachments.recovery_started",
-                report_count = pending.len()
-            );
+            tracing::info!(event = "attachments.recovery_started", report_count = pending.len());
         }
 
         for (report_id, staging_id) in pending {
@@ -294,11 +273,7 @@ impl ReportIngestionService {
 
         let mut staging_deleted = 0_u64;
         for upload_id in self.attachments.stale_staging_uploads(older_than).await? {
-            if !self
-                .database
-                .staging_upload_is_referenced(upload_id)
-                .await?
-            {
+            if !self.database.staging_upload_is_referenced(upload_id).await? {
                 self.attachments.remove_staging(upload_id).await?;
                 staging_deleted += 1;
             }
@@ -327,10 +302,7 @@ impl ReportIngestionService {
         Ok(())
     }
 
-    async fn handle_existing_receipt(
-        &self,
-        receipt: ReportReceipt,
-    ) -> Result<PrepareSubmissionOutcome> {
+    async fn handle_existing_receipt(&self, receipt: ReportReceipt) -> Result<PrepareSubmissionOutcome> {
         if !receipt.digest_matches {
             return Err(AppError::Conflict("Submission ID already used"));
         }
@@ -344,9 +316,7 @@ impl ReportIngestionService {
             return Ok(());
         }
 
-        self.attachments
-            .finalize(receipt.staging_id, receipt.report_id)
-            .await?;
+        self.attachments.finalize(receipt.staging_id, receipt.report_id).await?;
 
         self.database
             .mark_storage_ready(receipt.report_id, receipt.staging_id)

@@ -34,11 +34,7 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn finish_failure_reason(
-        &self,
-        attachment: &PendingFailureReason,
-        reason: Option<&str>,
-    ) -> Result<()> {
+    pub async fn finish_failure_reason(&self, attachment: &PendingFailureReason, reason: Option<&str>) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
 
         if let Some(reason) = reason {
