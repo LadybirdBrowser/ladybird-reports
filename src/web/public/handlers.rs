@@ -130,6 +130,7 @@ pub async fn submit_report(
 
     if !lease_acquired {
         state.ingestion.abandon_submission(upload_id).await;
+        tracing::warn!(event = "request.rate_limited", bucket = "upload_lease");
         return Err(AppError::RateLimited);
     }
 

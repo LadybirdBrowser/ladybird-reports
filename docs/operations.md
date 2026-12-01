@@ -7,8 +7,10 @@ name, and relevant fields such as request ID, method, path, status, and latency.
 
 Lifecycle events cover migrations, credential setup, report acceptance, attachment recovery, maintenance sweeps, and
 GitHub linking or creation. A refused request logs `request.rejected` with its status and the reason the client was
-given, so a failed submission can be explained from its request ID. Report contents, attachment contents, submitted
-URLs, raw client addresses, access tokens, and database passwords are excluded.
+given, so a failed submission can be explained from its request ID. A request refused with 429 also logs why:
+`request.rate_limited` with the exhausted `bucket` when the source sent too much, or `request.blocked` when an
+administrator blocked the source. Report contents, attachment contents, submitted URLs, raw client addresses, access
+tokens, and database passwords are excluded.
 
 Every HTTP response includes `X-Request-Id`. Use it to find the matching request in the container logs.
 

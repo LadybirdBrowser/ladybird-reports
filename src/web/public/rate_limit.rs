@@ -36,6 +36,9 @@ pub async fn limit_public_request(
     let client_key = keyed_address(&state, client_address);
 
     if state.database.source_has_active_rate_limit(&client_key).await? {
+        // Distinct from `request.rate_limited`, which is a source that sent too much. A block is an administrator's
+        // decision. The client key is not logged, so the line cannot be tied to an address.
+        tracing::warn!(event = "request.blocked", reason = "source_blocked");
         return Err(AppError::RateLimited);
     }
 
@@ -56,7 +59,8 @@ async fn enforce_limits(
 
     consume(
         state,
-        &format!("public:minute:{client_key}"),
+        client_key,
+        "public:minute",
         limits.public_requests_per_minute,
         60,
         limits.public_request_burst,
@@ -79,25 +83,31 @@ async fn enforce_limits(
         )
     };
 
-    consume(state, &format!("{category}:minute:{client_key}"), per_minute, 60, burst).await?;
+    consume(state, client_key, &format!("{category}:minute"), per_minute, 60, burst).await?;
 
-    consume(
-        state,
-        &format!("{category}:hour:{client_key}"),
-        per_hour,
-        3600,
-        per_hour,
-    )
-    .await
+    consume(state, client_key, &format!("{category}:hour"), per_hour, 3600, per_hour).await
 }
 
-async fn consume(state: &PublicState, key: &str, refill_count: u32, refill_seconds: u32, capacity: u32) -> Result<()> {
+async fn consume(
+    state: &PublicState,
+    client_key: &str,
+    bucket: &str,
+    refill_count: u32,
+    refill_seconds: u32,
+    capacity: u32,
+) -> Result<()> {
     let accepted = state
         .database
-        .consume_rate_limit(key, refill_count, refill_seconds, capacity)
+        .consume_rate_limit(
+            &format!("{bucket}:{client_key}"),
+            refill_count,
+            refill_seconds,
+            capacity,
+        )
         .await?;
 
     if !accepted {
+        tracing::warn!(event = "request.rate_limited", bucket);
         return Err(AppError::RateLimited);
     }
 
