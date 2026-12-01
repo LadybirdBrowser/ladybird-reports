@@ -1002,7 +1002,7 @@ test.describe("authenticated management UI", () => {
     await expect(reports).toHaveCount(50);
     const initialUrl = page.url();
     await page.getByRole("button", { name: "Show more…" }).click();
-    await expect(reports).toHaveCount(58);
+    await expect(reports).toHaveCount(60);
     expect(page.url()).toBe(initialUrl);
     await expect(page.getByRole("button", { name: "Show more…" })).toHaveCount(0);
   });
@@ -1823,6 +1823,40 @@ test.describe("authenticated management UI", () => {
 
     await page.goto(reportPath!);
     await expect(page.locator(".badge-resolved")).toHaveText("Resolved");
+  });
+
+  test("links a resolved issue's older reports once it says which release fixed it", async ({ page }) => {
+    await page.goto("/issues?q=state%3Aresolved");
+    await page.getByRole("link", { name: "Fixed in a nightly" }).click();
+
+    // Two reports in triage share the issue's signature: one from 2026.47.7, and one from 2026.48.2.
+    const fixedIn = page.getByRole("region", { name: "Fixed in" });
+    const release = fixedIn.getByRole("combobox", { name: "First release with the fix" });
+    await release.click();
+    await page.getByRole("option", { name: /^2026\.48\.1 · / }).click();
+    await fixedIn.getByRole("button", { name: "Save" }).click();
+
+    const linked = page.locator(".page-notice[role=status]");
+    await expect(linked).toHaveText("Linked 1 report from releases before the fix.");
+    await expect(linked).toHaveCSS("border-top-style", "solid");
+    await expect(release).toContainText("2026.48.1");
+    // Saving again links nothing more, and says nothing.
+    await fixedIn.getByRole("button", { name: "Save" }).click();
+    await expect(release).toContainText("2026.48.1");
+    await expect(page.getByText(/from releases before the fix/)).toHaveCount(0);
+    const assigned = page.getByRole("region", { name: "Assigned reports" });
+    await expect(assigned.getByText("FixedOS · arm64 · 2026.47.7")).toBeVisible();
+    await expect(assigned.getByText("FixedOS · arm64 · 2026.48.2")).toHaveCount(0);
+    const issuePath = new URL(page.url()).pathname;
+
+    // The release that the issue names can't be removed from the list, which says why and links to the issue.
+    await page.goto("/settings");
+    const releases = page.getByRole("region", { name: "Releases" });
+    const fixRow = releases.getByRole("row").filter({ hasText: "2026.48.1" });
+    await expect(releases.getByRole("button", { name: "Remove 2026.48.1" })).toHaveCount(0);
+    await expect(fixRow).toContainText("Can't remove: Fixed in of issue #5000");
+    await fixRow.getByRole("link", { name: "issue #5000" }).click();
+    await expect(page).toHaveURL(issuePath);
   });
 
   test("applies an action to every selected report at once", async ({ page }) => {

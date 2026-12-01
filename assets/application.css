@@ -410,6 +410,16 @@ nav[aria-label="Main navigation"] a[aria-current="page"]::after {
     flex: 1;
 }
 
+.page-notice {
+    margin-bottom: var(--section-gap);
+    padding: 0.85rem 1.2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--brand-soft);
+    box-shadow: var(--shadow-sm);
+    color: var(--ink-soft);
+}
+
 .notice-content p {
     margin: 0.2rem 0 0.8rem;
     color: var(--ink-soft);
@@ -3203,7 +3213,8 @@ pre {
         grid-template-areas:
             "version action"
             "time time";
-        grid-template-columns: minmax(0, 1fr) auto;
+        /* A short version stays on one line, a long one wraps, and the action keeps the rest of the row. */
+        grid-template-columns: fit-content(60%) minmax(0, 1fr);
         column-gap: 0.75rem;
         row-gap: 0.5rem;
         align-items: center;
@@ -3218,6 +3229,7 @@ pre {
 
     .release-version {
         grid-area: version;
+        white-space: normal;
     }
 
     .release-time {
@@ -3226,6 +3238,7 @@ pre {
 
     .release-table .release-action {
         grid-area: action;
+        justify-self: end;
     }
 
 }
