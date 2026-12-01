@@ -2905,6 +2905,30 @@ pre {
     margin: 0;
 }
 
+.release-panel form {
+    grid-template-columns: repeat(2, minmax(10rem, 1fr)) auto;
+}
+
+.release-version {
+    white-space: nowrap;
+}
+
+.release-time-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.release-time-form input {
+    max-width: 16rem;
+    margin-top: 0;
+}
+
+.release-action {
+    text-align: right;
+}
+
 .settings-help {
     overflow: visible;
 }
@@ -3156,6 +3180,51 @@ pre {
     }
 
     .issue-report-table .report-table-action {
+        grid-area: action;
+    }
+
+    .release-table,
+    .release-table tbody {
+        display: block;
+    }
+
+    .release-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .release-table tr {
+        display: grid;
+        padding: 0.85rem 1.15rem;
+        grid-template-areas:
+            "version action"
+            "time time";
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 0.75rem;
+        row-gap: 0.5rem;
+        align-items: center;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .release-table td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .release-version {
+        grid-area: version;
+    }
+
+    .release-time {
+        grid-area: time;
+    }
+
+    .release-table .release-action {
         grid-area: action;
     }
 
