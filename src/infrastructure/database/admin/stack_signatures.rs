@@ -23,8 +23,11 @@ const STACK_INDEX_CHANNEL: &str = "ladybird_reports_stack_index";
 
 impl AdminDatabase {
     pub async fn potential_issue_matches(&self, report_id: ReportId) -> Result<Vec<PotentialIssueMatch>> {
+        // Open issues come first, then resolved ones whose fix the report's release has (as `release_has_fix` decides), so
+        // that the other resolved issues can't crowd either out.
         sqlx::query_as(
-            "SELECT issues.id, issues.title, issues.github_state
+            "SELECT issues.id, issues.title, issues.state, issues.github_state, issues.fixed_in_version,
+                    fix.published_at AS fixed_at
              FROM report_stack_signatures AS source
              JOIN reports AS incoming ON incoming.id = source.report_id
              JOIN report_stack_signatures AS linked
@@ -34,6 +37,8 @@ impl AdminDatabase {
                 ON linked_report.id = linked.report_id
                 AND linked_report.kind = incoming.kind
              JOIN issues ON issues.id = linked_report.issue_id
+             LEFT JOIN releases AS fix ON fix.version = issues.fixed_in_version
+             LEFT JOIN releases AS report_release ON report_release.version = incoming.client_version
              WHERE source.report_id = $1
                 AND source.algorithm_version = $2
                 AND source.fingerprint IS NOT NULL
@@ -41,10 +46,15 @@ impl AdminDatabase {
                 AND incoming.storage_state = 'ready'
                 AND linked_report.storage_state = 'ready'
                 AND issues.merged_into IS NULL
-                AND issues.state IN ('unresolved', 'needs_attention')
-                AND issues.resolved_at IS NULL
-             GROUP BY issues.id
-             ORDER BY count(DISTINCT linked_report.id) DESC, issues.updated_at DESC
+                AND ((issues.state IN ('unresolved', 'needs_attention') AND issues.resolved_at IS NULL)
+                    OR (issues.state = 'resolved'
+                        AND issues.fixed_in_version IS NOT NULL
+                        AND linked_report.state IN ('confirmed', 'resolved')))
+             GROUP BY issues.id, fix.version, report_release.version
+             ORDER BY issues.state = 'resolved',
+                COALESCE(report_release.published_at >= fix.published_at, false) DESC,
+                count(DISTINCT linked_report.id) DESC,
+                issues.updated_at DESC
              LIMIT 5",
         )
         .bind(report_id)
@@ -54,7 +64,13 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
-    pub async fn issue_signature_matches(&self, issue_id: IssueId) -> Result<Vec<ReportSummary>> {
+    /// The reports in triage with the signature of one of the issue's reports. With `accepted_reports_only`, as for the
+    /// possible regressions of a resolved issue, a rejected report of the issue doesn't count.
+    pub async fn issue_signature_matches(
+        &self,
+        issue_id: IssueId,
+        accepted_reports_only: bool,
+    ) -> Result<Vec<ReportSummary>> {
         let mut reports: Vec<ReportSummary> = sqlx::query_as(
             "SELECT reports.id, reports.kind, reports.client_version,
                     reports.state, reports.created_at
@@ -76,12 +92,14 @@ impl AdminDatabase {
                         AND linked.issue_id = $1
                         AND linked.kind = reports.kind
                         AND linked.storage_state = 'ready'
+                        AND (NOT $3 OR linked.state IN ('confirmed', 'resolved'))
                 )
              ORDER BY reports.created_at DESC, reports.id DESC
              LIMIT 20",
         )
         .bind(issue_id)
         .bind(STACK_SIGNATURE_VERSION)
+        .bind(accepted_reports_only)
         .fetch_all(&self.pool)
         .await?;
         self.populate_report_titles(&mut reports).await?;

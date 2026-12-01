@@ -1712,7 +1712,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("intentionally unlink the automatically matched report");
     let potential_matches = admin_database
-        .issue_signature_matches(matching_issue)
+        .issue_signature_matches(matching_issue, false)
         .await
         .expect("find unlinked triage reports with the issue signature");
     assert!(potential_matches.iter().any(|report| report.id == matching_report));
@@ -2983,6 +2983,22 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
             .expect("check the alert of a linked report");
     assert!(!alert_queued);
 
+    // A possible regression is suggested on both sides.
+    let suggested = database
+        .potential_issue_matches(regression)
+        .await
+        .expect("find issues for a possible regression");
+    assert!(suggested.iter().any(|issue| {
+        issue.id == fixed_issue
+            && issue.fixed_in_version.as_deref() == Some("2026.48.1")
+            && issue.fixed_at == Some(november(29) + Duration::hours(1))
+    }));
+    let matches = database
+        .issue_signature_matches(fixed_issue, true)
+        .await
+        .expect("find reports in triage with the issue's signature");
+    assert!(matches.iter().any(|candidate| candidate.id == regression));
+
     // Forgetting the release links nothing.
     assert_eq!(
         database
@@ -3082,6 +3098,17 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         0
     );
     assert_eq!(issue_and_state(same_signature).await, triage);
+    // Nor does it make the issue suggest itself for reports with that signature, on either side.
+    let suggested = database
+        .potential_issue_matches(same_signature)
+        .await
+        .expect("find issues for a report with the rejected report's signature");
+    assert!(suggested.iter().all(|issue| issue.id != rejected_seed_issue));
+    let matches = database
+        .issue_signature_matches(rejected_seed_issue, true)
+        .await
+        .expect("find reports with the signature of the issue's accepted reports");
+    assert!(matches.iter().all(|candidate| candidate.id != same_signature));
 
     // Once that issue is rejected, its release can be removed, which clears the issue's Fixed in.
     database
@@ -3158,6 +3185,95 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         issue_and_state(shared).await,
         (Some(shared_issues[0]), "resolved".to_owned())
     );
+
+    // A report's suggestions keep an open issue, and a resolved one that it could be a regression of, even with fewer
+    // reports than five resolved ones it predates the fix of.
+    let crowded_stack = "#0 fedcba9876543210 0x900 Web::HTML::HTMLMediaElement::crowded_signature() at /WebContent\n#1 fedcba9876543210 0xa00 Web::Page::crowded_caller() at /WebContent";
+    let insert_unmatched_report = |minutes_ago: i32| async move {
+        let report = insert_stack_report_from(pool, crowded_stack, minutes_ago, "2026.47.7").await;
+        sqlx::query("UPDATE reports SET auto_match_eligible = false WHERE id = $1")
+            .bind(report)
+            .execute(pool)
+            .await
+            .expect("keep a report from being matched");
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a report with the crowded signature");
+        report
+    };
+    for number in 60007..60012 {
+        let issue = IssueId::new();
+        sqlx::query(
+            "INSERT INTO issues (
+                id, title, github_number, github_url, github_repository, github_state, state, resolved_at,
+                fixed_in_version
+             ) VALUES (
+                $1, 'Fixed in a release, once more', $2, 'https://github.com/LadybirdBrowser/ladybird/issues/' || $2,
+                'LadybirdBrowser/ladybird', 'closed', 'resolved', now(), '2026.48.1'
+             )",
+        )
+        .bind(issue)
+        .bind(number)
+        .execute(pool)
+        .await
+        .expect("create a resolved issue that names its fix release");
+        for _ in 0..2 {
+            let seed = insert_unmatched_report(10).await;
+            database
+                .assign_report_to_issue(seed, issue, 999)
+                .await
+                .expect("link a report of the resolved issue");
+        }
+    }
+    let crowded_open_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state
+         ) VALUES (
+            $1, 'The crowded crash, still open', 60012,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60012',
+            'LadybirdBrowser/ladybird', 'open', 'unresolved'
+         )",
+    )
+    .bind(crowded_open_issue)
+    .execute(pool)
+    .await
+    .expect("create an open issue");
+    let open_seed = insert_unmatched_report(10).await;
+    database
+        .assign_report_to_issue(open_seed, crowded_open_issue, 999)
+        .await
+        .expect("link the open issue's report");
+    let crowded_regressed_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state, resolved_at,
+            fixed_in_version
+         ) VALUES (
+            $1, 'The crowded crash, fixed in its release', 60013,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60013',
+            'LadybirdBrowser/ladybird', 'closed', 'resolved', now(), '2026.47.7'
+         )",
+    )
+    .bind(crowded_regressed_issue)
+    .execute(pool)
+    .await
+    .expect("create a resolved issue fixed in the report's release");
+    let regressed_seed = insert_unmatched_report(10).await;
+    database
+        .assign_report_to_issue(regressed_seed, crowded_regressed_issue, 999)
+        .await
+        .expect("link the report of the issue fixed in the report's release");
+    let crowded = insert_unmatched_report(5).await;
+    let suggested: Vec<IssueId> = database
+        .potential_issue_matches(crowded)
+        .await
+        .expect("find issues for a report that seven issues match")
+        .into_iter()
+        .map(|issue| issue.id)
+        .collect();
+    assert_eq!(suggested[..2], [crowded_open_issue, crowded_regressed_issue]);
 }
 
 async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minutes_ago: i32) -> ReportId {

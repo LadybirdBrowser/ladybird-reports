@@ -1002,7 +1002,7 @@ test.describe("authenticated management UI", () => {
     await expect(reports).toHaveCount(50);
     const initialUrl = page.url();
     await page.getByRole("button", { name: "Show more…" }).click();
-    await expect(reports).toHaveCount(60);
+    await expect(reports).toHaveCount(61);
     expect(page.url()).toBe(initialUrl);
     await expect(page.getByRole("button", { name: "Show more…" })).toHaveCount(0);
   });
@@ -1829,7 +1829,7 @@ test.describe("authenticated management UI", () => {
     await page.goto("/issues?q=state%3Aresolved");
     await page.getByRole("link", { name: "Fixed in a nightly" }).click();
 
-    // Two reports in triage share the issue's signature: one from 2026.47.7, and one from 2026.48.2.
+    // Three reports in triage share the issue's signature: from 2026.47.7, 2026.48.2 and a source build's 0.1.0.
     const fixedIn = page.getByRole("region", { name: "Fixed in" });
     const release = fixedIn.getByRole("combobox", { name: "First release with the fix" });
     await release.click();
@@ -1852,6 +1852,22 @@ test.describe("authenticated management UI", () => {
     await expect(fixRow).toContainText("Can't remove: Fixed in of issue #5000");
     await fixRow.getByRole("link", { name: "issue #5000" }).click();
     await expect(page).toHaveURL(issuePath);
+
+    const regressions = page.getByRole("region", { name: "Possible regressions" });
+    await expect(regressions.getByText("FixedOS · arm64 · 2026.48.2")).toBeVisible();
+    await expect(regressions.getByText("FixedOS · arm64 · 2026.47.7")).toHaveCount(0);
+    await expect(regressions.getByText("FixedOS · arm64 · 0.1.0")).toHaveCount(0);
+
+    // The report from a release with the fix suggests the issue as a possible regression.
+    const regressionPath = await regressions.locator(".report-title-link").first().getAttribute("href");
+    await page.goto(regressionPath!);
+    await page.getByRole("button", { name: "Add or create issue" }).click();
+    const suggestion = page.getByRole("dialog", { name: "Add report to an issue" })
+      .locator(".issue-suggestion")
+      .filter({ hasText: "Fixed in a nightly" });
+    await expect(suggestion).toContainText("Possible regression");
+    await expect(suggestion).toContainText("Fixed in 2026.48.1; this report is from 2026.48.2");
+    await expect(suggestion).not.toContainText("GitHub link needs attention");
   });
 
   test("applies an action to every selected report at once", async ({ page }) => {

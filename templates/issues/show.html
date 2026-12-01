@@ -120,7 +120,14 @@
                 {% if !potential_matches.is_empty() %}
                     <section class="card" aria-labelledby="potential-matches-title">
                         <div class="card-header">
-                            <h2 id="potential-matches-title">Potential matches</h2>
+                            {% if let Some(fixed_in) = regressions_since %}
+                                <div>
+                                    <h2 id="potential-matches-title">Possible regressions</h2>
+                                    <p>Reports in triage with this issue's signature from {{ fixed_in }}, which has the fix, or later.</p>
+                                </div>
+                            {% else %}
+                                <h2 id="potential-matches-title">Potential matches</h2>
+                            {% endif %}
                             <span class="badge badge-neutral">{{ potential_matches.len() }}</span>
                         </div>
                         <div class="table-scroll">
@@ -300,8 +307,8 @@
                         </label>
                         <p class="form-note">
                             Crash reports with this issue's signature from releases published before it are linked to it,
-                            and resolved with it once it is. Reports from this release or later stay in triage. Releases
-                            are listed in <a href="/settings#releases">Settings</a>.
+                            and resolved with it once it is. Reports from this release or later are shown as possible
+                            regressions. Releases are listed in <a href="/settings#releases">Settings</a>.
                         </p>
                         <button class="button-secondary" type="submit">Save</button>
                     </form>
