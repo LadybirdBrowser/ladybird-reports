@@ -33,6 +33,11 @@
             The Reports link could not be added to the GitHub issue sidebar. Check the issue field and GitHub App permissions.
         </div>
     {% endif %}
+    {% if let Some(linked) = linked_reports %}
+        <div class="notice-content" role="status">
+            {% if *linked == 1 %}Linked 1 report{% else %}Linked {{ linked }} reports{% endif %} from releases before the fix.
+        </div>
+    {% endif %}
 
     <div class="issue-layout">
         <div class="stack">
@@ -275,6 +280,34 @@
                     {% endif %}
                 </div>
             </section>
+
+            {% if issue.merged_into.is_none() && issue.state != IssueState::Rejected %}
+            <section class="card" aria-labelledby="fixed-in-title">
+                <div class="card-header">
+                    <h2 id="fixed-in-title">Fixed in</h2>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="/issues/{{ issue.id }}/fixed-in">
+                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                        <label>
+                            First release with the fix
+                            <select name="fixed_in_version">
+                                <option value="">None</option>
+                                {% for release in releases %}
+                                    <option value="{{ release.version }}" {% if release.selected %}selected{% endif %}>{{ release.label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        <p class="form-note">
+                            Crash reports with this issue's signature from releases published before it are linked to it,
+                            and resolved with it once it is. Reports from this release or later stay in triage. Releases
+                            are listed in <a href="/settings#releases">Settings</a>.
+                        </p>
+                        <button class="button-secondary" type="submit">Save</button>
+                    </form>
+                </div>
+            </section>
+            {% endif %}
 
             {% if issue.state != IssueState::Rejected %}
             <section class="card">

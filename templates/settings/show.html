@@ -185,15 +185,21 @@
                                     </form>
                                 </td>
                                 <td class="release-action">
-                                    <form method="post" action="/settings/releases/remove">
-                                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
-                                        <input type="hidden" name="version" value="{{ release.version }}">
-                                        <button
-                                            class="button-secondary table-action"
-                                            type="submit"
-                                            aria-label="Remove {{ release.version }}"
-                                        >Remove</button>
-                                    </form>
+                                    {% if let Some(fixed_issues) = release.fixed_issues %}
+                                        <span class="quiet">
+                                            Can't remove: Fixed in of <a href="{{ fixed_issues.url }}">{{ fixed_issues.label }}</a>
+                                        </span>
+                                    {% else %}
+                                        <form method="post" action="/settings/releases/remove">
+                                            <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                            <input type="hidden" name="version" value="{{ release.version }}">
+                                            <button
+                                                class="button-secondary table-action"
+                                                type="submit"
+                                                aria-label="Remove {{ release.version }}"
+                                            >Remove</button>
+                                        </form>
+                                    {% endif %}
                                 </td>
                             </tr>
                         {% endfor %}

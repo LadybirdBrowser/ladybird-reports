@@ -3203,7 +3203,8 @@ pre {
         grid-template-areas:
             "version action"
             "time time";
-        grid-template-columns: minmax(0, 1fr) auto;
+        /* A short version stays on one line, a long one wraps, and the action keeps the rest of the row. */
+        grid-template-columns: fit-content(60%) minmax(0, 1fr);
         column-gap: 0.75rem;
         row-gap: 0.5rem;
         align-items: center;
@@ -3218,6 +3219,7 @@ pre {
 
     .release-version {
         grid-area: version;
+        white-space: normal;
     }
 
     .release-time {
@@ -3226,6 +3228,7 @@ pre {
 
     .release-table .release-action {
         grid-area: action;
+        justify-self: end;
     }
 
 }
