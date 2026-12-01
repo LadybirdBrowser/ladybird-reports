@@ -381,9 +381,9 @@ async fn main() -> Result<()> {
     .execute(&mut *transaction)
     .await?;
 
-    // Two reports in triage share the resolved issue's signature: one from a release published before the one the fix
-    // test gives the issue, and one from a later release.
-    for (client_version, hours_ago) in [("2026.47.7", 4), ("2026.48.2", 3)] {
+    // Three reports in triage share the resolved issue's signature: one from a release published before the one the fix
+    // test gives the issue, one from a later release, and one from a source build, which isn't a listed release.
+    for (client_version, hours_ago) in [("2026.47.7", 4), ("2026.48.2", 3), ("0.1.0", 2)] {
         insert_example_report(
             &mut transaction,
             ExampleReport {

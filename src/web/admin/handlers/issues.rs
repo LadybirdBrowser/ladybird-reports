@@ -4,14 +4,15 @@ use axum::{
     extract::{Path, Query, State},
     response::{IntoResponse, Redirect, Response},
 };
+use chrono::{DateTime, Utc};
 use comrak::{Options, markdown_to_html};
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
 use crate::{
     application::{SCREENSHOT_PLACEHOLDER, embed_screenshot, screenshot_attachment},
-    domain::{GithubLinkState, IssueId, IssueReportAction, IssueSearch, IssueState, ReportId},
+    domain::{GithubLinkState, IssueId, IssueReportAction, IssueSearch, IssueState, ReportId, release_has_fix},
     error::{AppError, Result},
     infrastructure::database::{IssueRecord, IssueSummary, Release, ReportDetails},
 };
@@ -58,6 +59,8 @@ pub struct IssueTemplate {
     description_html: String,
     reports: Vec<ReportRow>,
     potential_matches: Vec<ReportRow>,
+    /// The release that fixed a resolved issue, when its potential matches are the reports from it or later.
+    regressions_since: Option<String>,
     /// How many reports saving the release that fixed the issue just linked to it.
     linked_reports: Option<usize>,
     releases: Vec<ReleaseOption>,
@@ -400,15 +403,36 @@ pub async fn show(
         .await?
         .ok_or_else(|| AppError::NotFound("Issue not found"))?;
 
-    let potential_matches = if details.issue.state.is_open()
-        && details.issue.merged_into.is_none()
-        && details.issue.resolved_at.is_none()
-    {
+    let releases = state.database.releases().await?;
+    let published_at: HashMap<&str, DateTime<Utc>> = releases
+        .iter()
+        .map(|release| (release.version.as_str(), release.published_at))
+        .collect();
+    let is_open = details.issue.state.is_open() && details.issue.resolved_at.is_none();
+    let regressions_since = details
+        .issue
+        .fixed_in_version
+        .clone()
+        .filter(|_| details.issue.state == IssueState::Resolved);
+
+    // An open issue lists the reports in triage with its signature. A resolved one that says which release fixed it lists
+    // those from that release or later, as possible regressions.
+    let potential_matches = if details.issue.merged_into.is_none() && (is_open || regressions_since.is_some()) {
+        let fixed_at = regressions_since
+            .as_deref()
+            .and_then(|version| published_at.get(version).copied());
         state
             .database
-            .issue_signature_matches(issue_id)
+            .issue_signature_matches(issue_id, regressions_since.is_some())
             .await?
             .into_iter()
+            .filter(|report| {
+                fixed_at.is_none_or(|fixed_at| {
+                    published_at
+                        .get(report.client_version.as_str())
+                        .is_some_and(|released_at| release_has_fix(*released_at, fixed_at))
+                })
+            })
             .map(ReportRow::from)
             .collect()
     } else {
@@ -421,10 +445,7 @@ pub async fn show(
 
     let events = details.events.into_iter().map(HistoryEvent::from).collect();
 
-    let releases = state
-        .database
-        .releases()
-        .await?
+    let releases = releases
         .into_iter()
         .map(|release| ReleaseOption::new(release, details.issue.fixed_in_version.as_deref()))
         .collect();
@@ -436,6 +457,7 @@ pub async fn show(
         description_html,
         reports,
         potential_matches,
+        regressions_since,
         linked_reports: query.linked,
         releases,
         events,

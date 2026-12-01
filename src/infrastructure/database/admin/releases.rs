@@ -29,6 +29,15 @@ impl AdminDatabase {
         .map_err(Into::into)
     }
 
+    /// When a listed release was published, or nothing for a version that isn't listed.
+    pub async fn release_published_at(&self, version: &str) -> Result<Option<DateTime<Utc>>> {
+        sqlx::query_scalar("SELECT published_at FROM releases WHERE version = $1")
+            .bind(version)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(Into::into)
+    }
+
     /// Lists a release, and links the reports from it that predate an issue's fix. Returns how many were linked.
     pub async fn add_release(&self, version: &str, published_at: DateTime<Utc>, actor: i64) -> Result<usize> {
         validate_release_version(version)?;

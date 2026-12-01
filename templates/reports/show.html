@@ -478,7 +478,13 @@
                         <div class="issue-suggestion">
                             <div>
                                 <a class="primary-link" href="/issues/{{ issue.id }}">{{ issue.title }}</a>
-                                {% if issue.github_state != GithubLinkState::Open %}
+                                {% if issue.possible_regression %}
+                                    <span class="badge badge-warning">Possible regression</span>
+                                {% endif %}
+                                {% if let Some(note) = issue.fix_note %}
+                                    <span class="quiet">{{ note }}</span>
+                                {% endif %}
+                                {% if issue.github_state != GithubLinkState::Open && issue.github_state != GithubLinkState::Closed %}
                                     <span class="quiet">GitHub link needs attention</span>
                                 {% endif %}
                             </div>
