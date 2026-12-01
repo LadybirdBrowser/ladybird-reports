@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 const port = 3101;
 const issueStates = new Map();
 let latestCreatedIssue;
+let latestComment;
 let latestUpload;
 const issueFieldValues = new Map();
 let issueFieldVisibility = "organization_members_only";
@@ -104,6 +105,11 @@ const server = createServer((request, response) => {
 
   if (request.method === "GET" && url.pathname === "/test/latest-created-issue") {
     sendJson(response, 200, latestCreatedIssue ?? {});
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/test/latest-comment") {
+    sendJson(response, 200, latestComment ?? {});
     return;
   }
 
@@ -337,6 +343,44 @@ const server = createServer((request, response) => {
       updated_at: new Date().toISOString(),
     };
     setTimeout(() => sendJson(response, 200, issue), issueResponseDelayMs);
+    return;
+  }
+
+  // Reopening the resolved fixture issue, as a regression does.
+  if (request.method === "PATCH" && issueMatch) {
+    const number = Number(issueMatch[1]);
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      const state = JSON.parse(body).state;
+      issueStates.set(number, state);
+      sendJson(response, 200, {
+        id: number + 90000,
+        number,
+        title: number === 5000 ? "Fixed in a nightly" : "GitHub issue",
+        body: number === 5000 ? "Already fixed." : "",
+        html_url: `https://github.com/LadybirdBrowser/ladybird/issues/${number}`,
+        state,
+        updated_at: new Date().toISOString(),
+      });
+    });
+    return;
+  }
+
+  const commentMatch = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/);
+  if (request.method === "POST" && commentMatch) {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      latestComment = { number: Number(commentMatch[1]), body: JSON.parse(body).body };
+      sendJson(response, 201, { id: 70000 });
+    });
     return;
   }
 

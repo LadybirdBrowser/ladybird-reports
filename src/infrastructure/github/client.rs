@@ -234,6 +234,16 @@ struct NewIssue<'a> {
     labels: &'a [String],
 }
 
+#[derive(Serialize)]
+struct IssueStateChange {
+    state: &'static str,
+}
+
+#[derive(Serialize)]
+struct NewComment<'a> {
+    body: &'a str,
+}
+
 impl GithubClient {
     /// `upload_token` is a token of a dedicated account, used only to upload screenshots: the upload endpoint accepts
     /// no GitHub App token, and the user access tokens of maintainers are such tokens.
@@ -610,6 +620,20 @@ impl GithubClient {
         let path = format!("/repos/{repository}/issues");
         self.request_json(Method::POST, &path, token, Some(&NewIssue { title, body, labels }))
             .await
+    }
+
+    pub async fn reopen_issue(&self, token: &str, repository: &str, number: i64) -> Result<GithubIssue> {
+        let path = format!("/repos/{repository}/issues/{number}");
+        self.request_json(Method::PATCH, &path, token, Some(&IssueStateChange { state: "open" }))
+            .await
+    }
+
+    pub async fn comment_on_issue(&self, token: &str, repository: &str, number: i64, body: &str) -> Result<()> {
+        let path = format!("/repos/{repository}/issues/{number}/comments");
+        let _: serde_json::Value = self
+            .request_json(Method::POST, &path, token, Some(&NewComment { body }))
+            .await?;
+        Ok(())
     }
 
     /// Upload an image the way dragging it into an issue on github.com does, and return the address to embed in
