@@ -399,12 +399,30 @@ async fn main() -> Result<()> {
         )
         .await?;
     }
+    // A rejected report from the later release shares it too, so it can't reopen the issue as a regression.
+    insert_example_report(
+        &mut transaction,
+        ExampleReport {
+            kind: ReportKind::Crash,
+            client_version: "2026.48.2",
+            build: "FixedOS · x86_64 · Release",
+            platform: "FixedOS",
+            architecture: "x86_64",
+            hours_ago: 1,
+            issue_id: None,
+            confirmed: false,
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE reports SET state = 'rejected' WHERE build = 'FixedOS · x86_64 · Release'")
+        .execute(&mut *transaction)
+        .await?;
     sqlx::query(
         "UPDATE report_fields SET value = $1
          WHERE key = 'stack'
             AND report_id IN (
                 SELECT id FROM reports
-                WHERE client_version = 'Resolved fixture' OR build = 'FixedOS · arm64 · Release'
+                WHERE client_version = 'Resolved fixture' OR build LIKE 'FixedOS · %'
             )",
     )
     .bind(serde_json::json!(RESOLVED_STACK))
@@ -416,7 +434,7 @@ async fn main() -> Result<()> {
             (report_id, key, kind, value, recognized_at_submission)
          SELECT id, 'signal', 'text', '\"SIGABRT\"'::jsonb, true
          FROM reports
-         WHERE build = 'FixedOS · arm64 · Release'",
+         WHERE build LIKE 'FixedOS · %'",
     )
     .execute(&mut *transaction)
     .await?;

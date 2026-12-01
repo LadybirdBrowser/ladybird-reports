@@ -131,7 +131,7 @@
                             <span class="badge badge-neutral">{{ potential_matches.len() }}</span>
                         </div>
                         <div class="table-scroll">
-                            <table class="report-table issue-report-table">
+                            <table class="report-table issue-report-table{% if regressions_since.is_some() %} issue-regression-table{% endif %}">
                                 <thead>
                                     <tr>
                                         <th>Report</th>
@@ -140,29 +140,35 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {% for report in potential_matches %}
+                                    {% for item in potential_matches %}
                                         <tr class="clickable-report-row">
                                             <td class="report-table-report">
                                                 <a
                                                     class="primary-link report-title-link row-link"
-                                                    href="/reports/{{ report.id }}"
+                                                    href="/reports/{{ item.report.id }}"
                                                 >
-                                                    {{ report.title }}
+                                                    {{ item.report.title }}
                                                 </a>
-                                                <span class="report-table-metadata">{{ report.metadata }}</span>
+                                                <span class="report-table-metadata">{{ item.report.metadata }}</span>
                                             </td>
                                             <td class="quiet report-received-at report-table-received">
-                                                {{ report.received_at }}
-                                                {% if let Some(times) = report.times_received %}
+                                                {{ item.report.received_at }}
+                                                {% if let Some(times) = item.report.times_received %}
                                                     <span class="report-table-metadata">{{ times }} times</span>
                                                 {% endif %}
                                             </td>
                                             <td class="report-table-action">
-                                                <form method="post" action="/reports/{{ report.id }}/issue" data-live-form>
-                                                    <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
-                                                    <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
-                                                    <button class="button-secondary table-action" type="submit" aria-label="Link report {{ report.id }}">Link</button>
-                                                </form>
+                                                {% if let Some(regression) = item.regression %}
+                                                    {% let popover_id = "reopen-regression-{}"|format(item.report.id) %}
+                                                    {% let report_id = item.report.id %}
+                                                    {% include "issues/_reopen_regression.html" %}
+                                                {% else if regressions_since.is_none() %}
+                                                    <form method="post" action="/reports/{{ item.report.id }}/issue" data-live-form>
+                                                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                                        <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
+                                                        <button class="button-secondary table-action" type="submit" aria-label="Link report {{ item.report.id }}">Link</button>
+                                                    </form>
+                                                {% endif %}
                                             </td>
                                         </tr>
                                     {% endfor %}

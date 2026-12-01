@@ -26,8 +26,8 @@ impl AdminDatabase {
         // Open issues come first, then resolved ones whose fix the report's release has (as `release_has_fix` decides), so
         // that the other resolved issues can't crowd either out.
         sqlx::query_as(
-            "SELECT issues.id, issues.title, issues.state, issues.github_state, issues.fixed_in_version,
-                    fix.published_at AS fixed_at
+            "SELECT issues.id, issues.title, issues.state, issues.github_number, issues.github_state,
+                    issues.fixed_in_version, fix.published_at AS fixed_at
              FROM report_stack_signatures AS source
              JOIN reports AS incoming ON incoming.id = source.report_id
              JOIN report_stack_signatures AS linked

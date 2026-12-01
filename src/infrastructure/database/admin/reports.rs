@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::{
     domain::{
         AttachmentId, AuditAction, IssueId, IssueState, REPORT_TITLE_STACK_CHARACTERS, ReportFix, ReportFixKind,
         ReportId, ReportKind, ReportState, ReportStateAction, ReportTitleInput, STACK_SIGNATURE_VERSION, TitleStyle,
-        generate_report_title,
+        generate_report_title, release_has_fix,
     },
     error::{AppError, Result},
     infrastructure::database::AdminDatabase,
@@ -518,11 +519,67 @@ impl AdminDatabase {
                 ));
             }
         }
+        self.refuse_possible_regressions(transaction, &report_ids, issue_id)
+            .await?;
 
         for report_id in report_ids {
             self.link_report(transaction, report_id, issue_id, actor).await?;
         }
         Ok(())
+    }
+
+    /// Refuses to link a possible regression to its resolved issue, which would resolve it: a report with the signature
+    /// of the issue's reports that comes from a release with its fix. The issue is reopened as a regression instead.
+    /// This runs before any of the reports is linked, so that their order doesn't change the outcome.
+    async fn refuse_possible_regressions(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        report_ids: &[ReportId],
+        issue_id: IssueId,
+    ) -> Result<()> {
+        let candidates: Vec<(ReportState, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT reports.state, report_release.published_at, fix.published_at
+             FROM reports
+             JOIN releases AS report_release ON report_release.version = reports.client_version
+             JOIN issues ON issues.id = $2 AND issues.state = 'resolved'
+             JOIN releases AS fix ON fix.version = issues.fixed_in_version
+             WHERE reports.id = ANY($1)
+                AND reports.issue_id IS NULL
+                AND EXISTS (
+                    SELECT 1
+                    FROM report_stack_signatures AS candidate
+                    JOIN report_stack_signatures AS linked_signature
+                        ON linked_signature.fingerprint = candidate.fingerprint
+                        AND linked_signature.algorithm_version = candidate.algorithm_version
+                    JOIN reports AS linked
+                        ON linked.id = linked_signature.report_id
+                    WHERE candidate.report_id = reports.id
+                        AND candidate.algorithm_version = $3
+                        AND candidate.fingerprint IS NOT NULL
+                        AND linked.issue_id = $2
+                        AND linked.kind = reports.kind
+                        AND linked.storage_state = 'ready'
+                        AND linked.state IN ('confirmed', 'resolved')
+                )",
+        )
+        .bind(report_ids.iter().map(|id| id.0).collect::<Vec<_>>())
+        .bind(issue_id)
+        .bind(STACK_SIGNATURE_VERSION)
+        .fetch_all(&mut **transaction)
+        .await?;
+
+        let regression = candidates
+            .into_iter()
+            .find(|(_, released_at, fixed_at)| release_has_fix(*released_at, *fixed_at));
+        match regression {
+            Some((ReportState::Triage, ..)) => Err(AppError::Conflict(
+                "Reopen the issue as a regression to add this report, which may be a regression of it",
+            )),
+            Some(_) => Err(AppError::Conflict(
+                "Return the report to triage, then reopen the issue as a regression to add it",
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Links a ready report to an issue, within the caller's transaction, and confirms it, or resolves it if the issue

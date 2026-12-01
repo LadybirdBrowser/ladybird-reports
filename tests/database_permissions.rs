@@ -3209,6 +3209,46 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .expect("find reports in triage with the issue's signature");
     assert!(matches.iter().any(|candidate| candidate.id == regression));
 
+    // It can't be added to the resolved issue, which would resolve it, but only by reopening the issue as a regression.
+    assert!(
+        database
+            .assign_report_to_issue(regression, fixed_issue, 999)
+            .await
+            .is_err()
+    );
+    assert_eq!(issue_and_state(regression).await, triage);
+
+    // A report from a release with the fix but with another signature is added, as a maintainer chooses.
+    let other_crash_stack = "#0 fedcba9876543210 0xb00 Web::HTML::HTMLMediaElement::other_crash() at /WebContent\n#1 fedcba9876543210 0xc00 Web::Page::other_caller() at /WebContent";
+    let other_crash = insert_stack_report_from(pool, other_crash_stack, 0, "2026.48.1").await;
+    database
+        .index_report_stack_traces(other_crash)
+        .await
+        .expect("index a report with another signature");
+    database
+        .assign_report_to_issue(other_crash, fixed_issue, 999)
+        .await
+        .expect("add a report with another signature to the resolved issue");
+    assert_eq!(issue_and_state(other_crash).await, resolved);
+
+    // Adding several reports compares them with the issue's reports from before, so one from before the fix that is
+    // linked first doesn't turn one from the release with the fix into a possible regression.
+    let selected_stack = "#0 fedcba9876543210 0xd00 Web::HTML::HTMLMediaElement::selected_crash() at /WebContent\n#1 fedcba9876543210 0xe00 Web::Page::selected_caller() at /WebContent";
+    let selected_before_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.47.7").await;
+    let selected_with_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.48.1").await;
+    for report in [selected_before_fix, selected_with_fix] {
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a selected report");
+    }
+    database
+        .assign_reports_to_issue(&[selected_with_fix, selected_before_fix], fixed_issue, 999)
+        .await
+        .expect("add reports from before and with the fix together");
+    assert_eq!(issue_and_state(selected_before_fix).await, resolved);
+    assert_eq!(issue_and_state(selected_with_fix).await, resolved);
+
     // Forgetting the release links nothing.
     assert_eq!(
         database
@@ -3455,26 +3495,31 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .assign_report_to_issue(open_seed, crowded_open_issue, 999)
         .await
         .expect("link the open issue's report");
+    // Its report was linked before the issue named the release with its fix.
     let crowded_regressed_issue = IssueId::new();
     sqlx::query(
         "INSERT INTO issues (
-            id, title, github_number, github_url, github_repository, github_state, state, resolved_at,
-            fixed_in_version
+            id, title, github_number, github_url, github_repository, github_state, state, resolved_at
          ) VALUES (
             $1, 'The crowded crash, fixed in its release', 60013,
             'https://github.com/LadybirdBrowser/ladybird/issues/60013',
-            'LadybirdBrowser/ladybird', 'closed', 'resolved', now(), '2026.47.7'
+            'LadybirdBrowser/ladybird', 'closed', 'resolved', now()
          )",
     )
     .bind(crowded_regressed_issue)
     .execute(pool)
     .await
-    .expect("create a resolved issue fixed in the report's release");
+    .expect("create a resolved issue");
     let regressed_seed = insert_unmatched_report(10).await;
     database
         .assign_report_to_issue(regressed_seed, crowded_regressed_issue, 999)
         .await
-        .expect("link the report of the issue fixed in the report's release");
+        .expect("link the report of the resolved issue");
+    sqlx::query("UPDATE issues SET fixed_in_version = '2026.47.7' WHERE id = $1")
+        .bind(crowded_regressed_issue)
+        .execute(pool)
+        .await
+        .expect("name the report's release as the one with the fix");
     let crowded = insert_unmatched_report(5).await;
     let suggested: Vec<IssueId> = database
         .potential_issue_matches(crowded)
