@@ -107,7 +107,7 @@ test("records a denied sign-in once and still lets maintainers in", async ({ pag
   await page.goto("/operations");
   const denied = page.locator("[data-rows] tr").filter({ hasText: "session.denied" });
   await expect(denied).toHaveCount(1);
-  await expect(denied.locator("td").nth(2)).toHaveText("browser-tester");
+  await expect(denied.locator(".event-heading .quiet")).toHaveText(/ · browser-tester$/);
   await expect(denied.locator("code")).toContainText('"github_id":12345');
   await expect(denied.locator("code")).toContainText('"login":"browser-tester"');
 });
@@ -692,6 +692,16 @@ test.describe("authenticated management UI", () => {
     const activity = page.getByRole("region", { name: "Activity" });
     await expect(activity.locator(".history > li", { hasText: "report.submitted" })).toHaveCount(1);
     await expect(activity.locator(".history > li", { hasText: "report.resubmitted" })).toHaveCount(2);
+
+    // Each action sits above its time, and the details of all of them start at the same place, on one line.
+    const entries = activity.locator(".history > li");
+    const action = await entries.first().locator("strong").boundingBox();
+    const time = await entries.first().locator(".quiet").boundingBox();
+    expect(time!.y).toBeGreaterThanOrEqual(action!.y + action!.height);
+    const starts = await entries.locator(".event-details").evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().x));
+    expect(new Set(starts).size).toBe(1);
+    await expect(entries.locator(".event-details").first()).toHaveCSS("white-space", "nowrap");
   });
 
   test("keeps legacy build details on a complete final overview row", async ({ page }) => {
@@ -1455,18 +1465,17 @@ test.describe("authenticated management UI", () => {
   test("shows the audit columns in order and expands details on click", async ({ page }) => {
     await page.goto("/operations");
 
-    await expect(page.locator(".audit-table th")).toHaveText(["Time", "Action", "Actor", "Target", "Details"]);
+    await expect(page.locator(".audit-table th")).toHaveText(["Action", "Target", "Details"]);
 
-    const details = page.locator(".event-details").first();
+    const details = page.locator(".event-details", { hasText: "manifest_digest" }).first();
     await expect(details).toHaveAttribute("title", /.+/);
+    await expect(details).toHaveCSS("cursor", "pointer");
     const collapsed = await details.evaluate((element) => element.getBoundingClientRect().height);
     await details.click();
     await expect(details).toHaveAttribute("aria-expanded", "true");
     expect(await details.evaluate((element) => getComputedStyle(element).textOverflow)).toBe("ellipsis");
     expect(await details.evaluate((element) => getComputedStyle(element).whiteSpace)).toBe("normal");
-    expect(await details.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(
-      collapsed,
-    );
+    expect(await details.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThan(collapsed);
     await details.click();
     await expect(details).toHaveAttribute("aria-expanded", "false");
   });

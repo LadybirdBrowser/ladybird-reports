@@ -438,7 +438,15 @@ async fn main() -> Result<()> {
     // The source of the newest pagination report sent it twice more, as a browser caught in a crash loop would.
     sqlx::query(
         "INSERT INTO audit_events (action, entity_id, details, created_at)
-         SELECT $1, id, jsonb_build_object('report_id', gen_random_uuid()), created_at + make_interval(mins => repeat)
+         SELECT
+            $1,
+            id,
+            jsonb_build_object(
+                'report_id', gen_random_uuid(),
+                'submission_id', gen_random_uuid(),
+                'manifest_digest', manifest_digest
+            ),
+            created_at + make_interval(mins => repeat)
          FROM reports, generate_series(1, 2) AS repeat
          WHERE client_version = 'Pagination fixture'
          ORDER BY created_at DESC

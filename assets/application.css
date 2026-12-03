@@ -1464,9 +1464,10 @@ button:active,
 }
 
 /* One line per event: the details take what is left and are cut off with an ellipsis, with the whole text in the
-   tooltip. */
+   tooltip. They and the target sit on the line of the action, as in the activity lists. */
 .audit-table td {
     white-space: nowrap;
+    vertical-align: baseline;
 }
 
 .audit-table .audit-details {
@@ -1474,19 +1475,22 @@ button:active,
     max-width: 0;
 }
 
+/* Audit details take one line, cut off with an ellipsis. */
 .event-details {
     display: block;
     min-width: 0;
     overflow: hidden;
+    font-size: 0.84rem;
+    white-space: nowrap;
     text-overflow: ellipsis;
     cursor: pointer;
 }
 
-/* A click on the details shows all of them, wrapped. */
+/* A click on the details shows all of them, wrapped to fill each line rather than at the hyphens of an ID. */
 .event-details[aria-expanded="true"] {
     overflow: visible;
     white-space: normal;
-    overflow-wrap: anywhere;
+    word-break: break-all;
 }
 
 /* Reports that share a stack signature, folded under the most recent one. */
@@ -2683,35 +2687,46 @@ pre {
     justify-content: flex-end;
 }
 
+/* The action above its time and actor, and the details beside both. The entries share their columns, so that the
+   details line up. */
 .history {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-/* Action, time and actor, then as much of the details as fits, on one line. */
 .history li {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: subgrid;
     margin-left: 6px;
     padding: 0 0 0.9rem 1.4rem;
-    align-items: baseline;
-    gap: 0.2rem 0.75rem;
+    align-items: start;
+    gap: 0.2rem 1rem;
     color: var(--ink-soft);
     font-size: 0.84rem;
 }
 
-.history li .event-details {
-    flex: 1 1 10rem;
+/* An event's action above its time and actor, in the activity lists and the audit log. */
+.event-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    color: var(--ink);
+    font-size: 0.84rem;
+}
+
+.event-heading .quiet {
+    font-size: 0.78rem;
 }
 
 /* A reason given for the action goes on a line of its own, below the rest, in full. */
-.history li:has(.event-reason) {
-    flex-wrap: wrap;
-}
-
 .history li .event-reason {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
     margin: 0;
     color: var(--ink);
     white-space: pre-line;
@@ -3008,8 +3023,7 @@ pre {
         display: grid;
         padding: 0.85rem 1.15rem;
         grid-template-areas:
-            "time action"
-            "actor target"
+            "event target"
             "details details";
         grid-template-columns: minmax(0, 1fr) auto;
         column-gap: 0.75rem;
@@ -3028,17 +3042,8 @@ pre {
         border: 0;
     }
 
-    .audit-time {
-        grid-area: time;
-    }
-
-    .audit-action {
-        grid-area: action;
-        text-align: right;
-    }
-
-    .audit-actor {
-        grid-area: actor;
+    .audit-event {
+        grid-area: event;
     }
 
     .audit-target {

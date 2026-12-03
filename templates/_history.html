@@ -1,0 +1,12 @@
+{# The activity of a report or issue, newest first. #}
+<ol class="history">
+    {% for event in events %}
+        <li>
+            {% include "_event.html" %}
+            {% include "_event_details.html" %}
+            {% if let Some(reason) = event.reason %}
+                <p class="event-reason">{{ reason }}</p>
+            {% endif %}
+        </li>
+    {% endfor %}
+</ol>

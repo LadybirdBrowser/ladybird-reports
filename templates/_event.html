@@ -1,0 +1,5 @@
+{# An audit event's action, above when it happened and who did it. Shared by the activity lists and the audit log. #}
+<div class="event-heading">
+    <strong>{{ event.action }}</strong>
+    <span class="quiet">{{ event.created_at }} · {{ event.actor }}</span>
+</div>
