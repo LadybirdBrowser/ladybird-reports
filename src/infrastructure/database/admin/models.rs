@@ -146,9 +146,6 @@ pub struct ReportRecord {
     pub fix_reference: Option<String>,
     pub fix_title: Option<String>,
     pub fix_url: Option<String>,
-    /// How often, and when last, the source of the report sent it again after the first time.
-    pub resubmissions: i64,
-    pub last_resubmitted_at: Option<DateTime<Utc>>,
 }
 
 impl ReportRecord {
@@ -197,7 +194,6 @@ pub struct ReportDetails {
     pub report: ReportRecord,
     pub fields: Vec<StoredDiagnosticField>,
     pub attachments: Vec<StoredAttachment>,
-    /// The audit events of the report, except its resubmissions, which the report counts.
     pub events: Vec<AuditEvent>,
 }
 

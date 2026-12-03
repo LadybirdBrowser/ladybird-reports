@@ -407,20 +407,12 @@ impl AdminDatabase {
                 fix_kind,
                 fix_reference,
                 fix_title,
-                fix_url,
-                resubmissions.count AS resubmissions,
-                resubmissions.last AS last_resubmitted_at
-             FROM reports,
-                LATERAL (
-                    SELECT count(*) AS count, max(created_at) AS last
-                    FROM audit_events
-                    WHERE entity_id = reports.id AND action = $2
-                ) AS resubmissions
+                fix_url
+             FROM reports
              WHERE id = $1
                 AND storage_state = 'ready'",
         )
         .bind(report_id)
-        .bind(AuditAction::ReportResubmitted)
         .fetch_optional(&self.pool)
         .await
         .map_err(Into::into)
@@ -1099,13 +1091,10 @@ impl AdminDatabase {
              FROM audit_events
              LEFT JOIN maintainers ON maintainers.github_id = audit_events.actor
              WHERE audit_events.entity_id = $1
-                -- A source that keeps sending a report would push everything else out; they are counted instead.
-                AND audit_events.action <> $2
              ORDER BY audit_events.id DESC
              LIMIT 100",
         )
         .bind(entity_id)
-        .bind(AuditAction::ReportResubmitted)
         .fetch_all(&self.pool)
         .await
         .map_err(Into::into)

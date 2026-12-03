@@ -182,8 +182,6 @@ mod tests {
                 fix_reference: None,
                 fix_title: None,
                 fix_url: None,
-                resubmissions: 0,
-                last_resubmitted_at: None,
             },
             fields: vec![
                 field("platform", FieldKind::Text, json!("macOS")),

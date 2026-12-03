@@ -5,7 +5,7 @@ text_enum! {
     /// integration test keeps the two in step.
     pub enum AuditAction {
         ReportSubmitted => "report.submitted",
-        /// The source of a report sent it again. The report pages count these instead of listing them.
+        /// The source of a report sent it again. The report lists count these.
         ReportResubmitted => "report.resubmitted",
         ReportUpdateIssue => "report.update_issue",
         ReportUpdateState => "report.update_state",

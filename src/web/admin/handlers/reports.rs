@@ -506,22 +506,6 @@ pub async fn show(
         link: FieldLink::Time(details.report.created_at),
     });
 
-    // A source that sent the same report again, such as a browser caught in a crash loop, has it counted here rather
-    // than as another report.
-    if let Some(last) = details.report.last_resubmitted_at {
-        overview.push(OverviewField {
-            label: "Received",
-            value: format!(
-                "{} times, last {}",
-                details.report.resubmissions + 1,
-                display_timestamp(last).text()
-            ),
-            filter_url: None,
-            full_width: false,
-            link: FieldLink::None,
-        });
-    }
-
     // Older clients only supplied the combined build envelope. Put that long value on its own row, after the shorter
     // submission details. Newer clients expose its parts as regular fields below, so avoid repeating them here.
     if !details.fields.iter().any(|field| field.key == "build_configuration") {

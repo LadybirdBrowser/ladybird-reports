@@ -2438,9 +2438,15 @@ async fn assert_repeated_submissions_are_folded(
             .await
             .expect("look for report")
     };
+    // When the source of a report sent it again, as the report's activity lists it.
     let resubmissions = |report_id| async move {
         let details = database.report_details(report_id).await.expect("read report");
-        details.expect("report is shown").report.resubmissions
+        let events = details.expect("report is shown").events;
+        events
+            .into_iter()
+            .filter(|event| event.action == "report.resubmitted")
+            .map(|event| event.created_at)
+            .collect::<Vec<_>>()
     };
 
     let first = submit(crash_loop, manifest("ladybird-render")).await;
@@ -2466,7 +2472,7 @@ async fn assert_repeated_submissions_are_folded(
     assert_eq!(check().await, 1);
     assert!(!exists(repeated).await);
     assert!(!attachments.root().join("reports").join(repeated.to_string()).exists());
-    assert_eq!(resubmissions(first).await, 1);
+    assert_eq!(resubmissions(first).await.len(), 1);
     let leftovers: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM challenges WHERE report_id = $1)
             + (SELECT count(*) FROM audit_events WHERE entity_id = $1)",
@@ -2489,7 +2495,7 @@ async fn assert_repeated_submissions_are_folded(
     let conflicting = prepare_report(application, pool, crash_loop, &conflicting).await;
     assert_eq!(post(&conflicting).await.0, StatusCode::CONFLICT);
     assert_eq!(check().await, 0);
-    assert_eq!(resubmissions(first).await, 1);
+    assert_eq!(resubmissions(first).await.len(), 1);
 
     // Anything that differs is another report, as is the same report from another source.
     let different = submit(crash_loop, manifest("ladybird-webcontent")).await;
@@ -2503,14 +2509,7 @@ async fn assert_repeated_submissions_are_folded(
     assert_eq!(check().await, 2);
     assert!(exists(older).await && !exists(newer).await);
 
-    // The report pages count the resubmissions rather than list them.
-    let details = database
-        .report_details(first)
-        .await
-        .expect("read report")
-        .expect("report is shown");
-    assert!(details.report.last_resubmitted_at.is_some());
-    assert!(details.events.iter().all(|event| event.action != "report.resubmitted"));
+    // The report list counts the resubmissions.
     let listed = database
         .list_reports(&ReportQuery::default())
         .await
@@ -2551,12 +2550,7 @@ async fn assert_repeated_submissions_are_folded(
         1
     );
     assert!(exists(earlier[0]).await && !exists(earlier[1]).await && exists(earlier[2]).await);
-    let details = database
-        .report_details(earlier[0])
-        .await
-        .expect("read report")
-        .expect("report is shown");
-    assert_eq!(details.report.last_resubmitted_at, Some(received));
+    assert_eq!(resubmissions(earlier[0]).await, vec![received]);
     assert_eq!(
         fold_earlier_repeats(database, attachments).await.expect("fold again"),
         0
