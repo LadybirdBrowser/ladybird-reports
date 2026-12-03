@@ -119,9 +119,13 @@ text_enum! {
 }
 
 text_enum! {
-    /// Whether a report's attachment files have been stored. Mirrors the `reports_storage_state_check` constraint.
+    /// How far a report has come since it was accepted. Mirrors the `reports_storage_state_check` constraint.
     pub enum StorageState {
+        /// Accepted, while its attachment files are moved into place.
         PendingFiles => "pending_files",
+        /// Its files are in place, and the admin service has yet to check whether its source sent it before.
+        Stored => "stored",
+        /// Shown, indexed and announced.
         Ready => "ready",
     }
 }

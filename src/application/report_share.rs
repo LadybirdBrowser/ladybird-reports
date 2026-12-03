@@ -146,6 +146,8 @@ mod tests {
                 fix_reference: None,
                 fix_title: None,
                 fix_url: None,
+                resubmissions: 0,
+                last_resubmitted_at: None,
             },
             fields: vec![
                 field("url", FieldKind::Url, json!("https://example.test/a?token=secret#top")),

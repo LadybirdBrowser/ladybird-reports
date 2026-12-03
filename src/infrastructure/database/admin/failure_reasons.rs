@@ -39,8 +39,8 @@ impl AdminDatabase {
 
         if let Some(reason) = reason {
             sqlx::query(
-                "INSERT INTO report_fields (report_id, key, kind, value, recognized_at_submission)
-                 VALUES ($1, 'failure_reason', 'text', to_jsonb($2::text), false)
+                "INSERT INTO report_fields (report_id, key, kind, value, recognized_at_submission, derived)
+                 VALUES ($1, 'failure_reason', 'text', to_jsonb($2::text), false, true)
                  ON CONFLICT (report_id, key) DO NOTHING",
             )
             .bind(attachment.report_id)

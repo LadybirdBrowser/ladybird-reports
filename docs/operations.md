@@ -21,6 +21,9 @@ Every HTTP response includes `X-Request-Id`. Use it to find the matching request
 
 Configure the container platform to use `/health/ready` for both services.
 
+The admin service checks each report the public API stores for whether its source sent it before, and only then shows
+and announces it. While the admin service is down, accepted reports wait as `stored`.
+
 ## Response security and caching
 
 Dynamic management pages use `Cache-Control: private, no-store`. Public API responses use `Cache-Control: no-store`. Attachments are immutable and use `Cache-Control: private, max-age=31536000, immutable`.

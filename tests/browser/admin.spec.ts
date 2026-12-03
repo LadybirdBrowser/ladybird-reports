@@ -681,6 +681,21 @@ test.describe("authenticated management UI", () => {
     }
   });
 
+  test("counts how often the source of a report sent it, instead of listing each time", async ({ page }) => {
+    await page.goto("/");
+    await openGroups(page);
+    const row = page.locator(".report-table tbody tr:not(.report-group-row)")
+      .filter({ has: page.locator(".report-table-received", { hasText: "3 times" }) });
+    await expect(row).toHaveCount(1);
+    await row.locator(".report-title-link").click();
+
+    await expect(page.getByRole("region", { name: "Overview" }).locator(".definition-list > div")
+      .filter({ hasText: "Received" })).toContainText("3 times, last");
+    const activity = page.getByRole("region", { name: "Activity" });
+    await expect(activity).toContainText("report.submitted");
+    await expect(activity).not.toContainText("report.resubmitted");
+  });
+
   test("keeps legacy build details on a complete final overview row", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");

@@ -312,7 +312,8 @@ impl ReportIngestionService {
     }
 
     async fn recover_receipt(&self, receipt: &ReportReceipt) -> Result<()> {
-        if receipt.storage_state == StorageState::Ready {
+        // Once its files are in place, a report only moves on in the admin service.
+        if receipt.storage_state != StorageState::PendingFiles {
             return Ok(());
         }
 

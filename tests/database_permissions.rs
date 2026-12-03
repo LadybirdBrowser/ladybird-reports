@@ -7,7 +7,9 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use ladybird_reports::{
-    application::{ReportIngestionService, run_stack_indexer},
+    application::{
+        ReportIngestionService, backfill_failure_reasons, check_stored_reports, fold_earlier_repeats, run_stack_indexer,
+    },
     domain::{
         AttachmentManifest, AttachmentMediaType, AuditAction, DiagnosticField, FieldKind, FieldValue, GithubLinkState,
         GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState, ReportFix, ReportFixKind, ReportId,
@@ -253,78 +255,33 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
             sha256: sha256_hex(attachment_bytes),
         }],
     };
-    let manifest_bytes = serde_json::to_vec(&manifest).expect("serialize manifest");
-    let manifest_digest = sha256_hex(&manifest_bytes);
     let application = router(PublicState {
         ingestion: ingestion.clone(),
         database: ingest_database.clone(),
         client_address_key: Arc::new([29; 32]),
     });
     let peer = ConnectInfo("127.0.0.1:12345".parse::<SocketAddr>().unwrap());
-    let challenge_request = post_challenge(peer, &manifest_digest);
-    let challenge_response = application
-        .clone()
-        .oneshot(challenge_request)
-        .await
-        .expect("challenge response");
-    assert_eq!(challenge_response.status(), StatusCode::OK);
-    let challenge: serde_json::Value = serde_json::from_slice(
-        &to_bytes(challenge_response.into_body(), 64 * 1024)
-            .await
-            .expect("read challenge response"),
-    )
-    .expect("decode challenge response");
-    let token = challenge["token"].as_str().expect("challenge token");
-    let expected_work = challenge["expected_work"].as_u64().expect("challenge work factor");
-    let nonce = (0..u64::MAX)
-        .find(|nonce| proof_is_valid(token, *nonce, expected_work))
-        .expect("find proof nonce");
-    let boundary = "ladybird-reports-integration-test";
-    let mut multipart = format!(
-        "--{boundary}\r\n\
-         Content-Disposition: form-data; name=\"manifest\"\r\n\
-         Content-Type: application/json\r\n\r\n"
-    )
-    .into_bytes();
-    multipart.extend_from_slice(&manifest_bytes);
-    multipart.extend_from_slice(
-        format!(
-            "\r\n--{boundary}\r\n\
-             Content-Disposition: form-data; name=\"diagnostics\"; filename=\"crash-diagnostics.txt\"\r\n\
-             Content-Type: text/plain\r\n\r\n"
-        )
-        .as_bytes(),
-    );
-    multipart.extend_from_slice(attachment_bytes);
-    multipart.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    let report_request = Request::builder()
-        .method("POST")
-        .uri("/api/v1/reports")
-        .header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
-        .header("x-ladybird-challenge", token)
-        .header("x-ladybird-nonce", nonce)
-        .extension(peer)
-        .body(Body::from(multipart))
-        .expect("build report request");
-    let report_response = application
-        .clone()
-        .oneshot(report_request)
-        .await
-        .expect("report response");
-    assert_eq!(report_response.status(), StatusCode::OK);
-    let receipt: serde_json::Value = serde_json::from_slice(
-        &to_bytes(report_response.into_body(), 64 * 1024)
-            .await
-            .expect("read report response"),
-    )
-    .expect("decode report response");
-    let report_id = receipt["receipt"]
-        .as_str()
-        .expect("report receipt")
-        .parse::<ladybird_reports::domain::ReportId>()
-        .expect("receipt is a report UUID");
+    let prepared = prepare_report(&application, &admin_pool, peer, &manifest).await;
+    let manifest_digest = sha256_hex(&prepared.manifest_bytes);
+    let (status, receipt) = post_report(&application, &admin_pool, &prepared, attachment_bytes).await;
+    assert_eq!(status, StatusCode::OK);
+    let report_id = receipt.expect("report receipt");
 
     let admin_database = AdminDatabase::from_pool(admin_pool.clone());
+    // Nothing shows the report until the admin service has checked that its source did not send it before.
+    assert!(
+        admin_database
+            .report_details(report_id)
+            .await
+            .expect("read stored report")
+            .is_none()
+    );
+    assert_eq!(
+        check_stored_reports(&admin_database, &attachments)
+            .await
+            .expect("check stored reports"),
+        1
+    );
     let oauth_state_hash = "1".repeat(64);
     let requested_report = "/reports/01a0a536-01cd-7ac7-a3cf-ae6a2d5030e5?source=discord";
     admin_database
@@ -444,6 +401,8 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("touch a field definition");
     wait_for_stack_index_notification(&mut stack_index_listener, "").await;
+
+    assert_repeated_submissions_are_folded(&application, &admin_pool, &admin_database, &attachments).await;
 
     // Each text enum mirrors a CHECK constraint; they must list the same values.
     assert_constraint_values(&admin_pool, "reports_state_valid", ReportState::ALL).await;
@@ -1969,7 +1928,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     };
     assert_eq!(indexed_count(&admin_pool, &missed_reports).await, 0);
 
-    let indexer = tokio::spawn(run_stack_indexer(admin_database.clone()));
+    let indexer = tokio::spawn(run_stack_indexer(admin_database.clone(), attachments.clone()));
     wait_until_indexed(&admin_pool, &missed_reports).await;
 
     let late_report = insert_stack_report_for_matching(&admin_pool, "#0 in Announced::crash() at liblagom.so", 0).await;
@@ -2428,6 +2387,277 @@ async fn assert_reports_resolve_with_a_fix(pool: &sqlx::PgPool, database: &Admin
         .await
         .expect("link a report a fix resolved");
     assert_eq!(state_and_fix(pool, first).await, ("confirmed".into(), None));
+}
+
+/// A source that sends the same report again has it counted on the report it sent first, instead of getting another
+/// report in triage. Anything else it sends, and the same report from another source, is a report of its own.
+async fn assert_repeated_submissions_are_folded(
+    application: &axum::Router,
+    pool: &sqlx::PgPool,
+    database: &AdminDatabase,
+    attachments: &FileAttachmentStore,
+) {
+    let crash_loop = ConnectInfo("127.0.0.21:12345".parse::<SocketAddr>().unwrap());
+    let elsewhere = ConnectInfo("127.0.0.22:12345".parse::<SocketAddr>().unwrap());
+    let diagnostics = b"Verification failed: !m_painted at Libraries/LibWeb/Painting/Paintable.cpp:12\n";
+    let manifest = |process: &str| ReportManifest {
+        protocol: 1,
+        submission_id: SubmissionId::new(),
+        kind: ReportKind::Crash,
+        client_version: "repeat-test".into(),
+        build: "Release".into(),
+        fields: vec![DiagnosticField {
+            key: "process".into(),
+            value: FieldValue::Text(process.into()),
+        }],
+        attachments: vec![AttachmentManifest {
+            id: String::from("diagnostics")
+                .try_into()
+                .expect("valid attachment reference"),
+            name: "crash-diagnostics.txt".into(),
+            media_type: AttachmentMediaType::PlainText,
+            size: diagnostics.len() as u64,
+            sha256: sha256_hex(diagnostics),
+        }],
+    };
+    let post = |report| async move { post_report(application, pool, report, diagnostics).await };
+    let submit = |peer, manifest: ReportManifest| async move {
+        let report = prepare_report(application, pool, peer, &manifest).await;
+        let (_, receipt) = post_report(application, pool, &report, diagnostics).await;
+        receipt.expect("submitted report has a receipt")
+    };
+    let check = || async {
+        check_stored_reports(database, attachments)
+            .await
+            .expect("check stored reports")
+    };
+    let exists = |report_id: ReportId| async move {
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM reports WHERE id = $1)")
+            .bind(report_id)
+            .fetch_one(pool)
+            .await
+            .expect("look for report")
+    };
+    let resubmissions = |report_id| async move {
+        let details = database.report_details(report_id).await.expect("read report");
+        details.expect("report is shown").report.resubmissions
+    };
+
+    let first = submit(crash_loop, manifest("ladybird-render")).await;
+    assert_eq!(check().await, 1);
+
+    // The admin service reads a failure reason from the diagnostics. A repeat does not send it, but has the same
+    // diagnostics, so it still matches.
+    backfill_failure_reasons(database, attachments)
+        .await
+        .expect("derive failure reasons");
+    let derived: bool =
+        sqlx::query_scalar("SELECT derived FROM report_fields WHERE report_id = $1 AND key = 'failure_reason'")
+            .bind(first)
+            .fetch_one(pool)
+            .await
+            .expect("read the derived failure reason");
+    assert!(derived);
+
+    // A repeat is deleted, with its files and challenge, and counted on the report it repeats.
+    let repeated_manifest = manifest("ladybird-render");
+    let repeated_report = prepare_report(application, pool, crash_loop, &repeated_manifest).await;
+    let repeated = post(&repeated_report).await.1.expect("repeat has a receipt");
+    assert_eq!(check().await, 1);
+    assert!(!exists(repeated).await);
+    assert!(!attachments.root().join("reports").join(repeated.to_string()).exists());
+    assert_eq!(resubmissions(first).await, 1);
+    let leftovers: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM challenges WHERE report_id = $1)
+            + (SELECT count(*) FROM audit_events WHERE entity_id = $1)",
+    )
+    .bind(repeated)
+    .fetch_one(pool)
+    .await
+    .expect("count what refers to the repeat");
+    assert_eq!(leftovers, 0);
+
+    // A retry of its submission, with its challenge or a new one, gets its receipt again and is not counted again,
+    // and its submission ID stays bound to its manifest.
+    assert_eq!(post(&repeated_report).await, (StatusCode::OK, Some(repeated)));
+    let retry = prepare_report(application, pool, crash_loop, &repeated_manifest).await;
+    assert_eq!(post(&retry).await, (StatusCode::OK, Some(repeated)));
+    let conflicting = ReportManifest {
+        build: "Debug".into(),
+        ..repeated_manifest
+    };
+    let conflicting = prepare_report(application, pool, crash_loop, &conflicting).await;
+    assert_eq!(post(&conflicting).await.0, StatusCode::CONFLICT);
+    assert_eq!(check().await, 0);
+    assert_eq!(resubmissions(first).await, 1);
+
+    // Anything that differs is another report, as is the same report from another source.
+    let different = submit(crash_loop, manifest("ladybird-webcontent")).await;
+    let other_source = submit(elsewhere, manifest("ladybird-render")).await;
+    assert_eq!(check().await, 2);
+    assert!(exists(different).await && exists(other_source).await);
+
+    // Reports are checked oldest first, so of two copies stored before either was checked, the second is the repeat.
+    let older = submit(elsewhere, manifest("ladybird-gpu")).await;
+    let newer = submit(elsewhere, manifest("ladybird-gpu")).await;
+    assert_eq!(check().await, 2);
+    assert!(exists(older).await && !exists(newer).await);
+
+    // The report pages count the resubmissions rather than list them.
+    let details = database
+        .report_details(first)
+        .await
+        .expect("read report")
+        .expect("report is shown");
+    assert!(details.report.last_resubmitted_at.is_some());
+    assert!(details.events.iter().all(|event| event.action != "report.resubmitted"));
+    let listed = database
+        .list_reports(&ReportQuery::default())
+        .await
+        .expect("list reports");
+    let count_of = |report_id| {
+        listed
+            .iter()
+            .find(|listed| listed.id == report_id)
+            .map(|listed| listed.resubmissions)
+    };
+    assert_eq!((count_of(first), count_of(different)), (Some(1), Some(0)));
+
+    // Repeats that were shown before reports were checked on arrival are folded as well, at the time they were
+    // received, unless a maintainer has moved them on.
+    let mut earlier = Vec::new();
+    for _ in 0..3 {
+        earlier.push(submit(crash_loop, manifest("ladybird-earlier")).await);
+    }
+    sqlx::query(
+        "UPDATE reports
+         SET storage_state = 'ready', state = CASE WHEN id = $2 THEN 'rejected' ELSE 'triage' END
+         WHERE id = ANY($1)",
+    )
+    .bind(earlier.iter().map(|report_id| report_id.0).collect::<Vec<_>>())
+    .bind(earlier[2])
+    .execute(pool)
+    .await
+    .expect("show the reports as before");
+    let received: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT created_at FROM reports WHERE id = $1")
+        .bind(earlier[1])
+        .fetch_one(pool)
+        .await
+        .expect("read when the repeat was received");
+    assert_eq!(
+        fold_earlier_repeats(database, attachments)
+            .await
+            .expect("fold earlier repeats"),
+        1
+    );
+    assert!(exists(earlier[0]).await && !exists(earlier[1]).await && exists(earlier[2]).await);
+    let details = database
+        .report_details(earlier[0])
+        .await
+        .expect("read report")
+        .expect("report is shown");
+    assert_eq!(details.report.last_resubmitted_at, Some(received));
+    assert_eq!(
+        fold_earlier_repeats(database, attachments).await.expect("fold again"),
+        0
+    );
+}
+
+/// A report whose challenge is solved, ready to be posted once or more.
+struct PreparedReport {
+    peer: ConnectInfo<SocketAddr>,
+    manifest_bytes: Vec<u8>,
+    token: String,
+    nonce: u64,
+}
+
+async fn prepare_report(
+    application: &axum::Router,
+    pool: &sqlx::PgPool,
+    peer: ConnectInfo<SocketAddr>,
+    manifest: &ReportManifest,
+) -> PreparedReport {
+    let manifest_bytes = serde_json::to_vec(manifest).expect("serialize manifest");
+    // Each test request may come from the same address; only the requests themselves are under test here.
+    sqlx::query("DELETE FROM rate_buckets")
+        .execute(pool)
+        .await
+        .expect("reset rate limits");
+    let response = application
+        .clone()
+        .oneshot(post_challenge(peer, &sha256_hex(&manifest_bytes)))
+        .await
+        .expect("challenge response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let challenge: serde_json::Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .expect("read challenge response"),
+    )
+    .expect("decode challenge response");
+    let token = challenge["token"].as_str().expect("challenge token").to_owned();
+    let expected_work = challenge["expected_work"].as_u64().expect("challenge work factor");
+    let nonce = (0..u64::MAX)
+        .find(|nonce| proof_is_valid(&token, *nonce, expected_work))
+        .expect("find proof nonce");
+    PreparedReport {
+        peer,
+        manifest_bytes,
+        token,
+        nonce,
+    }
+}
+
+/// Submits a report with one attachment, named `diagnostics`, and returns the status and the receipt, if any.
+async fn post_report(
+    application: &axum::Router,
+    pool: &sqlx::PgPool,
+    report: &PreparedReport,
+    attachment_bytes: &[u8],
+) -> (StatusCode, Option<ReportId>) {
+    sqlx::query("DELETE FROM rate_buckets")
+        .execute(pool)
+        .await
+        .expect("reset rate limits");
+    let boundary = "ladybird-reports-repeat-test";
+    let mut body = format!(
+        "--{boundary}\r\n\
+         Content-Disposition: form-data; name=\"manifest\"\r\n\
+         Content-Type: application/json\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(&report.manifest_bytes);
+    body.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\n\
+             Content-Disposition: form-data; name=\"diagnostics\"; filename=\"crash-diagnostics.txt\"\r\n\
+             Content-Type: text/plain\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(attachment_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/v1/reports")
+        .header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+        .header("x-ladybird-challenge", &report.token)
+        .header("x-ladybird-nonce", report.nonce)
+        .extension(report.peer)
+        .body(Body::from(body))
+        .expect("build report request");
+    let response = application.clone().oneshot(request).await.expect("report response");
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(
+        &to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .expect("read report response"),
+    )
+    .expect("decode report response");
+    let receipt = body["receipt"]
+        .as_str()
+        .map(|receipt| receipt.parse().expect("receipt is a report UUID"));
+    (status, receipt)
 }
 
 fn new_session<'a>(authorized_team: &'a str, token_hash: &'a str) -> NewSession<'a> {

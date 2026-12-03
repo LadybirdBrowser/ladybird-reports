@@ -51,6 +51,9 @@
                         </td>
                         <td class="quiet report-received-at report-table-received">
                             {{ report.received_at }}
+                            {% if let Some(times) = report.times_received %}
+                                <span class="report-table-metadata">{{ times }} times</span>
+                            {% endif %}
                         </td>
                     </tr>
                 {% endfor %}

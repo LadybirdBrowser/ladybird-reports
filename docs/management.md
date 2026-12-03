@@ -32,6 +32,10 @@ The report list folds reports with the same stack signature into one row, with t
 is placed where the most recent of them is, and opens to show them. Groups are made in the browser from the reports that
 are loaded, so a group grows as more reports are loaded, and nothing is stored.
 
+A source that sends the same report again, such as a browser caught in a crash loop, does not add another report. The
+report it sent first counts how often it was received, which the list and the report page show. The audit log keeps each
+repeat as `report.resubmitted`, but the activity list leaves them out, so they cannot push other actions off the page.
+
 A report that is linked to an issue is confirmed while the issue is open and resolved when the issue is. Resolving or
 reopening an issue, on GitHub or here, moves its reports along, and the audit log records those changes without an
 actor. Resolved reports are not in the default list; `state:resolved` finds them.

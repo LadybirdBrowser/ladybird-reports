@@ -68,6 +68,8 @@ pub struct ReportRow {
     state_label: &'static str,
     state_tone: &'static str,
     pub(super) received_at: Timestamp,
+    /// How often the report was received, when its source sent it more than once.
+    pub(super) times_received: Option<i64>,
     pub(super) signature: Option<String>,
 }
 
@@ -78,6 +80,7 @@ impl From<ReportSummary> for ReportRow {
         Self {
             metadata: report_list_metadata(&report),
             received_at: display_timestamp(report.created_at),
+            times_received: (report.resubmissions > 0).then_some(report.resubmissions + 1),
             id: report.id,
             title: report.title,
             state_label,
@@ -502,6 +505,22 @@ pub async fn show(
         full_width: false,
         link: FieldLink::Time(details.report.created_at),
     });
+
+    // A source that sent the same report again, such as a browser caught in a crash loop, has it counted here rather
+    // than as another report.
+    if let Some(last) = details.report.last_resubmitted_at {
+        overview.push(OverviewField {
+            label: "Received",
+            value: format!(
+                "{} times, last {}",
+                details.report.resubmissions + 1,
+                display_timestamp(last).text()
+            ),
+            filter_url: None,
+            full_width: false,
+            link: FieldLink::None,
+        });
+    }
 
     // Older clients only supplied the combined build envelope. Put that long value on its own row, after the shorter
     // submission details. Newer clients expose its parts as regular fields below, so avoid repeating them here.

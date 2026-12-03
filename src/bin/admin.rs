@@ -91,9 +91,9 @@ async fn run() -> Result<()> {
         "discord_notifications"
     });
     background_tasks.spawn({
-        let database = state.database.clone();
+        let state = state.clone();
         async move {
-            run_stack_indexer(database).await;
+            run_stack_indexer(state.database.clone(), state.attachments.clone()).await;
             "stack_indexer"
         }
     });

@@ -84,6 +84,9 @@
                                             </td>
                                             <td class="quiet report-received-at report-table-received">
                                                 {{ report.received_at }}
+                                                {% if let Some(times) = report.times_received %}
+                                                    <span class="report-table-metadata">{{ times }} times</span>
+                                                {% endif %}
                                             </td>
                                             <td class="report-table-action">
                                                 <form
@@ -138,6 +141,9 @@
                                             </td>
                                             <td class="quiet report-received-at report-table-received">
                                                 {{ report.received_at }}
+                                                {% if let Some(times) = report.times_received %}
+                                                    <span class="report-table-metadata">{{ times }} times</span>
+                                                {% endif %}
                                             </td>
                                             <td class="report-table-action">
                                                 <form method="post" action="/reports/{{ report.id }}/issue" data-live-form>

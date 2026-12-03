@@ -6,6 +6,7 @@ mod issues;
 mod maintenance;
 mod models;
 mod notifications;
+mod repeats;
 mod report_shares;
 mod reports;
 mod settings;
@@ -14,6 +15,7 @@ mod stack_signatures;
 pub use failure_reasons::FAILURE_REASON_BATCH_SIZE;
 pub(crate) use issues::validate_issue_text;
 pub use models::*;
+pub use repeats::RepeatCheck;
 pub use reports::{REPORT_PAGE_SIZE, SEARCH_VALUE_LIMIT};
 
 use sqlx::PgPool;
