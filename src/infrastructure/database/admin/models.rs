@@ -216,7 +216,12 @@ pub struct IssueSummary {
 pub struct PotentialIssueMatch {
     pub id: IssueId,
     pub title: String,
+    pub state: IssueState,
+    pub github_number: i64,
     pub github_state: GithubLinkState,
+    pub fixed_in_version: Option<String>,
+    /// When the release named by `fixed_in_version` was published.
+    pub fixed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -227,6 +232,7 @@ pub struct IssueRecord {
     pub description: String,
     pub resolved_at: Option<DateTime<Utc>>,
     pub merged_into: Option<IssueId>,
+    pub fixed_in_version: Option<String>,
     pub github_number: i64,
     pub github_repository: String,
     pub github_issue_id: Option<i64>,
@@ -257,4 +263,15 @@ pub struct AuditEvent {
 pub struct ConfigurationRecord {
     pub value: Value,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Release {
+    pub version: String,
+    pub published_at: DateTime<Utc>,
+    /// How many issues' Fixed in names it, which keeps it from being removed, and the one of them with the lowest GitHub
+    /// number.
+    pub fixed_issue_count: i64,
+    pub fixed_issue_id: Option<IssueId>,
+    pub fixed_issue_number: Option<i64>,
 }

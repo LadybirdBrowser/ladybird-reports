@@ -1436,6 +1436,11 @@ button:active,
     width: 6rem;
 }
 
+/* A possible regression reopens its issue, with a longer button than linking a report. */
+.issue-regression-table th:nth-child(3) {
+    width: 12rem;
+}
+
 .issue-report-table .report-table-action {
     text-align: right;
 }
@@ -1611,7 +1616,9 @@ tbody tr:hover {
     z-index: 1;
 }
 
-.clickable-report-row form {
+.clickable-report-row form,
+.clickable-report-row button[popovertarget] {
+    /* Above the row link, so they can be used. */
     position: relative;
     z-index: 1;
 }
@@ -1998,6 +2005,8 @@ tbody tr:hover {
     margin: 0;
     padding: 1.25rem;
     transform: translate(-50%, -50%);
+    /* Not the alignment of where it is placed, such as a table's action cell. */
+    text-align: start;
 }
 
 .modal-overlay::backdrop {
@@ -2905,6 +2914,30 @@ pre {
     margin: 0;
 }
 
+.release-panel form {
+    grid-template-columns: repeat(2, minmax(10rem, 1fr)) auto;
+}
+
+.release-version {
+    white-space: nowrap;
+}
+
+.release-time-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.release-time-form input {
+    max-width: 16rem;
+    margin-top: 0;
+}
+
+.release-action {
+    text-align: right;
+}
+
 .settings-help {
     overflow: visible;
 }
@@ -3157,6 +3190,54 @@ pre {
 
     .issue-report-table .report-table-action {
         grid-area: action;
+    }
+
+    .release-table,
+    .release-table tbody {
+        display: block;
+    }
+
+    .release-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .release-table tr {
+        display: grid;
+        padding: 0.85rem 1.15rem;
+        grid-template-areas:
+            "version action"
+            "time time";
+        /* A short version stays on one line, a long one wraps, and the action keeps the rest of the row. */
+        grid-template-columns: fit-content(60%) minmax(0, 1fr);
+        column-gap: 0.75rem;
+        row-gap: 0.5rem;
+        align-items: center;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .release-table td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .release-version {
+        grid-area: version;
+        white-space: normal;
+    }
+
+    .release-time {
+        grid-area: time;
+    }
+
+    .release-table .release-action {
+        grid-area: action;
+        justify-self: end;
     }
 
 }

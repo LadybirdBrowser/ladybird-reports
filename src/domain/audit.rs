@@ -16,6 +16,7 @@ text_enum! {
         IssueUpdateGithubLink => "issue.update_github_link",
         IssueSyncGithub => "issue.sync_github",
         IssueMerge => "issue.merge",
+        IssueUpdateFixedIn => "issue.update_fixed_in",
         /// Written by an earlier release; kept so those rows still display.
         IssueUpdateVisibility => "issue.update_visibility",
         SessionSignedIn => "session.signed_in",
@@ -25,6 +26,9 @@ text_enum! {
         FieldDefinitionCreate => "field_definition.create",
         FieldDefinitionUpdate => "field_definition.update",
         FieldDefinitionsReorder => "field_definitions.reorder",
+        ReleaseCreate => "release.create",
+        ReleaseUpdate => "release.update",
+        ReleaseDelete => "release.delete",
     }
 }
 
@@ -44,6 +48,7 @@ impl AuditAction {
             | Self::IssueUpdateGithubLink
             | Self::IssueSyncGithub
             | Self::IssueMerge
+            | Self::IssueUpdateFixedIn
             | Self::IssueUpdateVisibility => AuditEntity::Issue,
             _ => AuditEntity::Report,
         }

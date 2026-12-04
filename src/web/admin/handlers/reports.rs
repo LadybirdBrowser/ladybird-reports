@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     application::{IssueProposal, propose_issue, title_for_report},
     domain::{
-        AttachmentId, FieldKind, GithubLinkState, IssueId, ParsedStackTrace, PlatformFeatureRow, ReportFix,
+        AttachmentId, FieldKind, GithubLinkState, IssueId, IssueState, ParsedStackTrace, PlatformFeatureRow, ReportFix,
         ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState, ReportStateAction, filter_expression,
-        is_commit_id, parse_stack_trace, platform_feature_rows, stack_fingerprint,
+        is_commit_id, parse_stack_trace, platform_feature_rows, release_has_fix, stack_fingerprint,
     },
     error::{AppError, Result},
     infrastructure::{
@@ -30,6 +30,7 @@ use super::super::{
     session::Session,
     templates::{HistoryEvent, Timestamp, display_timestamp},
 };
+use super::issues::RegressionProposal;
 
 #[derive(Deserialize)]
 pub struct ReportFilters {
@@ -131,6 +132,57 @@ pub struct EntitySearchOption {
     pub(super) group: Option<&'static str>,
 }
 
+/// An issue whose reports share this report's stack signature.
+pub struct PotentialIssueView {
+    id: IssueId,
+    title: String,
+    github_number: i64,
+    github_state: GithubLinkState,
+    /// For an issue that says which release fixed it, that release and this report's.
+    fix_note: Option<String>,
+    possible_regression: bool,
+    /// Set for a possible regression of a resolved issue that it can reopen.
+    regression: Option<RegressionProposal>,
+}
+
+impl PotentialIssueView {
+    /// `released_at` is when the report's release was published, if it is listed. Only a report in triage can reopen the
+    /// issue as a regression.
+    fn new(
+        issue: PotentialIssueMatch,
+        report_version: &str,
+        released_at: Option<DateTime<Utc>>,
+        report_in_triage: bool,
+    ) -> Self {
+        let fix_note = issue.fixed_in_version.as_deref().map(|fixed_in| match released_at {
+            Some(_) => format!("Fixed in {fixed_in}; this report is from {report_version}"),
+            None => format!("Fixed in {fixed_in}; {report_version} isn't a listed release"),
+        });
+        // An open issue that names the release with its fix takes the report as it is.
+        let possible_regression = issue.state == IssueState::Resolved
+            && issue
+                .fixed_at
+                .zip(released_at)
+                .is_some_and(|(fixed_at, released_at)| release_has_fix(released_at, fixed_at));
+        let reopenable = report_in_triage && issue.github_state == GithubLinkState::Closed;
+        let regression = issue
+            .fixed_in_version
+            .as_deref()
+            .filter(|_| possible_regression && reopenable)
+            .map(|fixed_in| RegressionProposal::new(report_version, fixed_in));
+
+        Self {
+            id: issue.id,
+            title: issue.title,
+            github_number: issue.github_number,
+            github_state: issue.github_state,
+            fix_note,
+            possible_regression,
+            regression,
+        }
+    }
+}
+
 #[derive(Template)]
 #[template(path = "reports/show.html")]
 pub struct ReportTemplate {
@@ -138,7 +190,7 @@ pub struct ReportTemplate {
     asset_version: &'static str,
     report: ReportView,
     linked_issue: Option<IssueRecord>,
-    potential_issues: Vec<PotentialIssueMatch>,
+    potential_issues: Vec<PotentialIssueView>,
     issue_proposal: IssueProposal,
     known_groups: Vec<FieldGroup>,
     unknown_groups: Vec<FieldGroup>,
@@ -449,7 +501,16 @@ pub async fn show(
         .await?
         .ok_or_else(|| AppError::NotFound("Report not found"))?;
     let potential_issues = if details.report.issue_id.is_none() {
-        state.database.potential_issue_matches(report_id).await?
+        let version = details.report.client_version.as_str();
+        let released_at = state.database.release_published_at(version).await?;
+        let in_triage = details.report.state == ReportState::Triage;
+        state
+            .database
+            .potential_issue_matches(report_id)
+            .await?
+            .into_iter()
+            .map(|issue| PotentialIssueView::new(issue, version, released_at, in_triage))
+            .collect()
     } else {
         Vec::new()
     };
@@ -1323,7 +1384,39 @@ fn submitted_date_filter_url(date: NaiveDate) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{attachment_disposition, format_attachment_size, rejection_reason};
+    use chrono::{Duration, TimeZone};
+
+    use super::{
+        GithubLinkState, IssueId, IssueState, PotentialIssueMatch, PotentialIssueView, Utc, attachment_disposition,
+        format_attachment_size, rejection_reason,
+    };
+
+    #[test]
+    fn only_a_resolved_issue_suggests_a_possible_regression() {
+        let fixed_at = Utc.with_ymd_and_hms(2026, 11, 28, 23, 14, 59).unwrap();
+        let issue = |state| PotentialIssueMatch {
+            id: IssueId::new(),
+            title: "Fixed in a nightly".into(),
+            state,
+            github_number: 5000,
+            github_state: GithubLinkState::Closed,
+            fixed_in_version: Some("2026.48.1".into()),
+            fixed_at: Some(fixed_at),
+        };
+        let released_at = Some(fixed_at + Duration::days(1));
+
+        let resolved = PotentialIssueView::new(issue(IssueState::Resolved), "2026.48.2", released_at, true);
+        assert!(resolved.possible_regression);
+        assert!(resolved.regression.is_some());
+        let open = PotentialIssueView::new(issue(IssueState::Unresolved), "2026.48.2", released_at, true);
+        assert!(!open.possible_regression);
+        assert!(open.regression.is_none());
+
+        // A report that isn't in triage, such as a rejected one, can't reopen the issue.
+        let rejected = PotentialIssueView::new(issue(IssueState::Resolved), "2026.48.2", released_at, false);
+        assert!(rejected.possible_regression);
+        assert!(rejected.regression.is_none());
+    }
 
     #[test]
     fn rejection_reason_is_trimmed_and_bounded() {

@@ -33,6 +33,11 @@
             The Reports link could not be added to the GitHub issue sidebar. Check the issue field and GitHub App permissions.
         </div>
     {% endif %}
+    {% if let Some(linked) = linked_reports %}
+        <div class="notice-content" role="status">
+            {% if *linked == 1 %}Linked 1 report{% else %}Linked {{ linked }} reports{% endif %} from releases before the fix.
+        </div>
+    {% endif %}
 
     <div class="issue-layout">
         <div class="stack">
@@ -115,11 +120,18 @@
                 {% if !potential_matches.is_empty() %}
                     <section class="card" aria-labelledby="potential-matches-title">
                         <div class="card-header">
-                            <h2 id="potential-matches-title">Potential matches</h2>
+                            {% if let Some(fixed_in) = regressions_since %}
+                                <div>
+                                    <h2 id="potential-matches-title">Possible regressions</h2>
+                                    <p>Reports in triage with this issue's signature from {{ fixed_in }}, which has the fix, or later.</p>
+                                </div>
+                            {% else %}
+                                <h2 id="potential-matches-title">Potential matches</h2>
+                            {% endif %}
                             <span class="badge badge-neutral">{{ potential_matches.len() }}</span>
                         </div>
                         <div class="table-scroll">
-                            <table class="report-table issue-report-table">
+                            <table class="report-table issue-report-table{% if regressions_since.is_some() %} issue-regression-table{% endif %}">
                                 <thead>
                                     <tr>
                                         <th>Report</th>
@@ -128,29 +140,35 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {% for report in potential_matches %}
+                                    {% for item in potential_matches %}
                                         <tr class="clickable-report-row">
                                             <td class="report-table-report">
                                                 <a
                                                     class="primary-link report-title-link row-link"
-                                                    href="/reports/{{ report.id }}"
+                                                    href="/reports/{{ item.report.id }}"
                                                 >
-                                                    {{ report.title }}
+                                                    {{ item.report.title }}
                                                 </a>
-                                                <span class="report-table-metadata">{{ report.metadata }}</span>
+                                                <span class="report-table-metadata">{{ item.report.metadata }}</span>
                                             </td>
                                             <td class="quiet report-received-at report-table-received">
-                                                {{ report.received_at }}
-                                                {% if let Some(times) = report.times_received %}
+                                                {{ item.report.received_at }}
+                                                {% if let Some(times) = item.report.times_received %}
                                                     <span class="report-table-metadata">{{ times }} times</span>
                                                 {% endif %}
                                             </td>
                                             <td class="report-table-action">
-                                                <form method="post" action="/reports/{{ report.id }}/issue" data-live-form>
-                                                    <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
-                                                    <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
-                                                    <button class="button-secondary table-action" type="submit" aria-label="Link report {{ report.id }}">Link</button>
-                                                </form>
+                                                {% if let Some(regression) = item.regression %}
+                                                    {% let popover_id = "reopen-regression-{}"|format(item.report.id) %}
+                                                    {% let report_id = item.report.id %}
+                                                    {% include "issues/_reopen_regression.html" %}
+                                                {% else if regressions_since.is_none() %}
+                                                    <form method="post" action="/reports/{{ item.report.id }}/issue" data-live-form>
+                                                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                                                        <input type="hidden" name="issue_selection" value="issue:{{ issue.id }}">
+                                                        <button class="button-secondary table-action" type="submit" aria-label="Link report {{ item.report.id }}">Link</button>
+                                                    </form>
+                                                {% endif %}
                                             </td>
                                         </tr>
                                     {% endfor %}
@@ -275,6 +293,34 @@
                     {% endif %}
                 </div>
             </section>
+
+            {% if issue.merged_into.is_none() && issue.state != IssueState::Rejected %}
+            <section class="card" aria-labelledby="fixed-in-title">
+                <div class="card-header">
+                    <h2 id="fixed-in-title">Fixed in</h2>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="/issues/{{ issue.id }}/fixed-in">
+                        <input type="hidden" name="csrf" value="{{ navigation.as_ref().unwrap().csrf_token }}">
+                        <label>
+                            First release with the fix
+                            <select name="fixed_in_version">
+                                <option value="">None</option>
+                                {% for release in releases %}
+                                    <option value="{{ release.version }}" {% if release.selected %}selected{% endif %}>{{ release.label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        <p class="form-note">
+                            Crash reports with this issue's signature from releases published before it are linked to it,
+                            and resolved with it once it is. Reports from this release or later are shown as possible
+                            regressions. Releases are listed in <a href="/settings#releases">Settings</a>.
+                        </p>
+                        <button class="button-secondary" type="submit">Save</button>
+                    </form>
+                </div>
+            </section>
+            {% endif %}
 
             {% if issue.state != IssueState::Rejected %}
             <section class="card">

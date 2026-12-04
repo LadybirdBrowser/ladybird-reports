@@ -1002,7 +1002,7 @@ test.describe("authenticated management UI", () => {
     await expect(reports).toHaveCount(50);
     const initialUrl = page.url();
     await page.getByRole("button", { name: "Show more…" }).click();
-    await expect(reports).toHaveCount(58);
+    await expect(reports).toHaveCount(61);
     expect(page.url()).toBe(initialUrl);
     await expect(page.getByRole("button", { name: "Show more…" })).toHaveCount(0);
   });
@@ -1073,6 +1073,34 @@ test.describe("authenticated management UI", () => {
     await expect(orderedRows.nth(0)).toContainText("failure_reason");
     await expect(orderedRows.nth(1)).toContainText("signal");
     await expect(orderedRows.nth(2)).toContainText("stack");
+  });
+
+  test("lists releases newest first by when they were published", async ({ page }) => {
+    await page.goto("/settings");
+    const releases = page.getByRole("region", { name: "Releases" });
+    const addRelease = async (version: string, publishedAt: string) => {
+      await releases.getByLabel("Version", { exact: true }).fill(version);
+      await releases.getByLabel("Published (UTC)", { exact: true }).fill(publishedAt);
+      await releases.getByRole("button", { name: "Add release" }).click();
+      await expect(releases.getByRole("cell", { name: version, exact: true })).toBeVisible();
+    };
+
+    await addRelease("2031.5.0", "2031-02-03T04:05:06");
+    await addRelease("2031.6.0", "2031-02-10T12:00:01");
+    const rows = releases.locator("tbody tr").filter({ hasText: /2031\.[56]\.0/ });
+    await expect(rows.nth(0)).toContainText("2031.6.0");
+    await expect(rows.nth(1)).toContainText("2031.5.0");
+    await expect(releases.getByLabel("When 2031.5.0 was published (UTC)")).toHaveValue("2031-02-03T04:05:06");
+
+    // The order follows a changed time, not the version.
+    await releases.getByLabel("When 2031.5.0 was published (UTC)").fill("2031-02-11T08:30:15");
+    await rows.nth(1).getByRole("button", { name: "Save" }).click();
+    await expect(rows.nth(0)).toContainText("2031.5.0");
+    await expect(releases.getByLabel("When 2031.5.0 was published (UTC)")).toHaveValue("2031-02-11T08:30:15");
+
+    await releases.getByRole("button", { name: "Remove 2031.6.0" }).click();
+    await expect(releases.getByRole("cell", { name: "2031.6.0", exact: true })).toHaveCount(0);
+    await expect(releases.getByRole("cell", { name: "2031.5.0", exact: true })).toBeVisible();
   });
 
   test("explains the runtime setting under the caret", async ({ page }) => {
@@ -1795,6 +1823,99 @@ test.describe("authenticated management UI", () => {
 
     await page.goto(reportPath!);
     await expect(page.locator(".badge-resolved")).toHaveText("Resolved");
+  });
+
+  test("links a resolved issue's older reports once it says which release fixed it", async ({ page }) => {
+    await page.goto("/issues?q=state%3Aresolved");
+    await page.getByRole("link", { name: "Fixed in a nightly" }).click();
+
+    // Three reports in triage share the issue's signature: from 2026.47.7, 2026.48.2 and a source build's 0.1.0.
+    const fixedIn = page.getByRole("region", { name: "Fixed in" });
+    const release = fixedIn.getByRole("combobox", { name: "First release with the fix" });
+    await release.click();
+    await page.getByRole("option", { name: /^2026\.48\.1 · / }).click();
+    await fixedIn.getByRole("button", { name: "Save" }).click();
+
+    await expect(page.locator(".notice-content[role=status]"))
+      .toHaveText("Linked 1 report from releases before the fix.");
+    await expect(release).toContainText("2026.48.1");
+    const assigned = page.getByRole("region", { name: "Assigned reports" });
+    await expect(assigned.getByText("FixedOS · arm64 · 2026.47.7")).toBeVisible();
+    await expect(assigned.getByText("FixedOS · arm64 · 2026.48.2")).toHaveCount(0);
+    const issuePath = new URL(page.url()).pathname;
+
+    // The release that the issue names can't be removed from the list, which says why and links to the issue.
+    await page.goto("/settings");
+    const releases = page.getByRole("region", { name: "Releases" });
+    const fixRow = releases.getByRole("row").filter({ hasText: "2026.48.1" });
+    await expect(releases.getByRole("button", { name: "Remove 2026.48.1" })).toHaveCount(0);
+    await expect(fixRow).toContainText("Can't remove: Fixed in of issue #5000");
+    await fixRow.getByRole("link", { name: "issue #5000" }).click();
+    await expect(page).toHaveURL(issuePath);
+
+    const regressions = page.getByRole("region", { name: "Possible regressions" });
+    await expect(regressions.getByText("FixedOS · arm64 · 2026.48.2")).toBeVisible();
+    await expect(regressions.getByText("FixedOS · arm64 · 2026.47.7")).toHaveCount(0);
+    await expect(regressions.getByText("FixedOS · arm64 · 0.1.0")).toHaveCount(0);
+    // Linking a possible regression would resolve it, so it can only reopen the issue.
+    const reopen = regressions.getByRole("button", { name: "Reopen as regression…" });
+    await expect(reopen).toBeVisible();
+    await expect(regressions.getByRole("button", { name: /Link report/ })).toHaveCount(0);
+    // The button fits in its card, and opens its confirmation, not the report of its row.
+    const card = (await regressions.boundingBox())!;
+    const button = (await reopen.boundingBox())!;
+    expect(button.x + button.width).toBeLessThanOrEqual(card.x + card.width);
+    await reopen.click();
+    const rowConfirmation = page.getByRole("dialog", { name: "Reopen issue #5000 as a regression?" });
+    await expect(rowConfirmation).toBeVisible();
+    // Its text isn't aligned like the action cell it is placed in.
+    await expect(rowConfirmation.getByRole("heading")).toHaveCSS("text-align", "start");
+    await rowConfirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(rowConfirmation).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Fixed in a nightly" })).toBeVisible();
+
+    // A rejected report from a release with the fix can't reopen the issue, nor be added to it, which would resolve it.
+    const regressionPath = await regressions.locator(".report-title-link").first().getAttribute("href");
+    await page.goto("/?q=state%3Arejected+platform%3AFixedOS");
+    await page.locator(".report-title-link").first().click();
+    await expect(page).toHaveURL(/\/reports\/[0-9a-f-]+$/);
+    await page.getByRole("button", { name: "Add or create issue" }).click();
+    const rejectedSuggestion = page.getByRole("dialog", { name: "Add report to an issue" })
+      .locator(".issue-suggestion")
+      .filter({ hasText: "Fixed in a nightly" });
+    await expect(rejectedSuggestion).toContainText("Possible regression");
+    await expect(rejectedSuggestion.getByRole("button")).toHaveCount(0);
+
+    // The report from a release with the fix suggests the issue as a possible regression.
+    await page.goto(regressionPath!);
+    await page.getByRole("button", { name: "Add or create issue" }).click();
+    const suggestion = page.getByRole("dialog", { name: "Add report to an issue" })
+      .locator(".issue-suggestion")
+      .filter({ hasText: "Fixed in a nightly" });
+    await expect(suggestion).toContainText("Possible regression");
+    await expect(suggestion).toContainText("Fixed in 2026.48.1; this report is from 2026.48.2");
+    await expect(suggestion).not.toContainText("GitHub link needs attention");
+
+    // Reopening the issue as a regression asks first, with the public comment it is going to post.
+    await suggestion.getByRole("button", { name: "Reopen as regression…" }).click();
+    const confirmation = page.getByRole("dialog", { name: "Reopen issue #5000 as a regression?" });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).toContainText("Fixed in 2026.48.1 is cleared");
+    const comment = confirmation.getByLabel("Comment");
+    await expect(comment).toHaveValue(
+      "A crash report from 2026.48.2 matches this crash, which was fixed in 2026.48.1.",
+    );
+    await comment.fill("This crash is back in 2026.48.2.");
+    await confirmation.getByRole("button", { name: "Reopen issue" }).click();
+
+    await expect(page).toHaveURL(/\/issues\/[0-9a-f-]+$/);
+    await expect(page.getByText("Unresolved", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Fixed in" })
+      .getByRole("combobox", { name: "First release with the fix" })).toHaveText("None");
+    await expect(page.getByRole("region", { name: "Assigned reports" }).getByText("FixedOS · arm64 · 2026.48.2"))
+      .toBeVisible();
+    expect(await (await page.request.get(`${fakeGithub}/test/latest-comment`)).json())
+      .toEqual({ number: 5000, body: "This crash is back in 2026.48.2." });
   });
 
   test("applies an action to every selected report at once", async ({ page }) => {

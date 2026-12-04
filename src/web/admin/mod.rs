@@ -71,6 +71,8 @@ pub fn router(state: AdminState) -> Router {
         .route("/reports/{id}/issues", post(handlers::issues::create_from_report))
         .route("/issues/{id}", get(handlers::issues::show))
         .route("/issues/{id}/reject", post(handlers::issues::reject))
+        .route("/issues/{id}/fixed-in", post(handlers::issues::set_fixed_in))
+        .route("/issues/{id}/regressions", post(handlers::issues::reopen_as_regression))
         .route(
             "/issues/{id}/reports/{report_id}/unlink",
             post(handlers::issues::unlink_report),
@@ -81,6 +83,9 @@ pub fn router(state: AdminState) -> Router {
         .route("/settings", post(handlers::settings::update))
         .route("/settings/fields", post(handlers::settings::update_field))
         .route("/settings/fields/order", post(handlers::settings::reorder_fields))
+        .route("/settings/releases", post(handlers::settings::add_release))
+        .route("/settings/releases/update", post(handlers::settings::update_release))
+        .route("/settings/releases/remove", post(handlers::settings::remove_release))
         .route("/operations", get(handlers::settings::operations))
         .route("/api/operations-list", get(handlers::settings::operations_list))
         .route("/logout", post(authentication::logout))

@@ -5,7 +5,7 @@ use axum::{
     extract::ConnectInfo,
     http::{Request, StatusCode, header::CONTENT_TYPE},
 };
-use chrono::{Duration, Utc};
+use chrono::{Duration, TimeZone, Utc};
 use ladybird_reports::{
     application::{
         ReportIngestionService, backfill_failure_reasons, check_stored_reports, fold_earlier_repeats, run_stack_indexer,
@@ -1712,7 +1712,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         .await
         .expect("intentionally unlink the automatically matched report");
     let potential_matches = admin_database
-        .issue_signature_matches(matching_issue)
+        .issue_signature_matches(matching_issue, false)
         .await
         .expect("find unlinked triage reports with the issue signature");
     assert!(potential_matches.iter().any(|report| report.id == matching_report));
@@ -1775,6 +1775,8 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert!(first_queued);
     assert!(later_queued);
     assert!(!duplicate_queued);
+
+    check_fixed_in_version_matching(&admin_pool, &admin_database).await;
 
     let rejected_group = admin_database
         .assign_report_to_github_issue(
@@ -2751,7 +2753,584 @@ async fn count_denied_sign_ins(pool: &sqlx::PgPool) -> i64 {
         .expect("count denied sign-in events")
 }
 
+/// A crash report with the stack signature of a resolved issue that says which release fixed it is linked to the issue,
+/// and resolved, when it comes from a listed release published before that one. From that release or a later one, it
+/// stays in triage as a possible regression.
+async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDatabase) {
+    let november = |day: u32| Utc.with_ymd_and_hms(2026, 11, day, 12, 0, 0).unwrap();
+    for (version, day) in [("2026.47.7", 23), ("2026.48.1", 28), ("2026.48.2", 30)] {
+        database
+            .add_release(version, november(day), 999)
+            .await
+            .expect("list a release");
+    }
+    let stack = "#0 fedcba9876543210 0x300 Web::HTML::HTMLMediaElement::fixed_in_release() at /WebContent\n#1 fedcba9876543210 0x400 Web::Page::fixed_in_caller() at /WebContent";
+    let issue_and_state = |report_id: ReportId| async move {
+        sqlx::query_as::<_, (Option<IssueId>, String)>("SELECT issue_id, state FROM reports WHERE id = $1")
+            .bind(report_id)
+            .fetch_one(pool)
+            .await
+            .expect("read the issue and state of a report")
+    };
+    let triage = (None, "triage".to_owned());
+
+    let fixed_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url,
+            github_repository, github_state, state, resolved_at
+         ) VALUES (
+            $1, 'Fixed in a release', 60002,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60002',
+            'LadybirdBrowser/ladybird', 'closed', 'resolved', now()
+         )",
+    )
+    .bind(fixed_issue)
+    .execute(pool)
+    .await
+    .expect("create a resolved issue");
+    let resolved = (Some(fixed_issue), "resolved".to_owned());
+
+    // The issue's first report gives it its signature.
+    let first = insert_stack_report_from(pool, stack, 30, "2026.47.7").await;
+    database
+        .index_report_stack_traces(first)
+        .await
+        .expect("index the issue's first report");
+    database
+        .assign_report_to_issue(first, fixed_issue, 999)
+        .await
+        .expect("link the issue's first report");
+
+    // A resolved issue that doesn't say which release fixed it takes no reports.
+    let waiting_older = insert_stack_report_from(pool, stack, 20, "2026.47.7").await;
+    let waiting_newer = insert_stack_report_from(pool, stack, 20, "2026.48.2").await;
+    for report in [waiting_older, waiting_newer] {
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a report before the fix release is known");
+        assert_eq!(issue_and_state(report).await, triage);
+    }
+
+    // Only a listed release can be saved.
+    assert!(
+        database
+            .set_issue_fixed_in_version(fixed_issue, Some("2026.49.0"), 999)
+            .await
+            .is_err()
+    );
+
+    // Saving the release links the reports in triage from releases published before it, and only those.
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(fixed_issue, Some("2026.48.1"), 999)
+            .await
+            .expect("save the release that fixed the issue"),
+        1
+    );
+    assert_eq!(issue_and_state(waiting_older).await, resolved);
+    assert_eq!(issue_and_state(waiting_newer).await, triage);
+    let saved: serde_json::Value =
+        sqlx::query_scalar("SELECT details FROM audit_events WHERE action = $1 AND entity_id = $2")
+            .bind(AuditAction::IssueUpdateFixedIn.as_str())
+            .bind(fixed_issue.0)
+            .fetch_one(pool)
+            .await
+            .expect("read the audit event of saving the release");
+    assert_eq!(saved["to"], "2026.48.1");
+
+    // Reports that arrive afterwards are linked as they are indexed, unless they come from the release with the fix or a
+    // later one, or from a version that isn't a listed release.
+    let older = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
+    let regression = insert_stack_report_from(pool, stack, 0, "2026.48.1").await;
+    let unlisted = insert_stack_report_from(pool, stack, 0, "2026.47.8").await;
+    let source_build = insert_stack_report_from(pool, stack, 0, "0.1.0").await;
+    for report in [older, regression, unlisted, source_build] {
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a report after the fix release is known");
+    }
+    assert_eq!(issue_and_state(older).await, resolved);
+    assert_eq!(issue_and_state(regression).await, triage);
+    assert_eq!(issue_and_state(unlisted).await, triage);
+    assert_eq!(issue_and_state(source_build).await, triage);
+
+    // A report from before the fix that was resolved with a fix of its own before it was indexed keeps that fix, and the
+    // Discord alert of a report that isn't linked. It arrived long before the others, so it has no recent duplicate.
+    let resolved_with_fix = insert_stack_report_from(pool, stack, 600, "2026.47.7").await;
+    let own_fix = ReportFix {
+        kind: ReportFixKind::PullRequest,
+        reference: "8200".into(),
+        title: "LibWeb: Fix the crash differently".into(),
+        url: "https://github.com/example/example/pull/8200".into(),
+    };
+    database
+        .resolve_reports_with_fix(&[resolved_with_fix], &own_fix, 999)
+        .await
+        .expect("resolve a report with its own fix");
+    database
+        .index_report_stack_traces(resolved_with_fix)
+        .await
+        .expect("index a report resolved with its own fix");
+    assert_eq!(issue_and_state(resolved_with_fix).await, (None, "resolved".to_owned()));
+    let kept_fix: Option<String> = sqlx::query_scalar("SELECT fix_reference FROM reports WHERE id = $1")
+        .bind(resolved_with_fix)
+        .fetch_one(pool)
+        .await
+        .expect("read the fix of a report resolved with its own fix");
+    assert_eq!(kept_fix.as_deref(), Some("8200"));
+    let own_fix_alert_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(resolved_with_fix)
+            .fetch_one(pool)
+            .await
+            .expect("check the alert of a report resolved with its own fix");
+    assert!(own_fix_alert_queued);
+
+    // The report from before the fix, which arrived with it, doesn't count as a duplicate that suppresses the possible
+    // regression's alert.
+    let regression_alert_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(regression)
+            .fetch_one(pool)
+            .await
+            .expect("check the alert of a possible regression");
+    assert!(regression_alert_queued);
+
+    // Listing a release that was missing links its reports from before the fix.
+    assert_eq!(
+        database
+            .add_release("2026.47.8", november(24), 999)
+            .await
+            .expect("list a missing release"),
+        1
+    );
+    assert_eq!(issue_and_state(unlisted).await, resolved);
+
+    // So does a corrected time that places a release before the fix.
+    assert_eq!(
+        database
+            .update_release("2026.48.2", november(27), 999)
+            .await
+            .expect("correct when a release was published"),
+        1
+    );
+    assert_eq!(issue_and_state(waiting_newer).await, resolved);
+    assert_eq!(issue_and_state(regression).await, triage);
+
+    // And so does a later time for the release with the fix.
+    database
+        .add_release("2026.48.0", november(29), 999)
+        .await
+        .expect("list a release published after the fix");
+    let between = insert_stack_report_from(pool, stack, 0, "2026.48.0").await;
+    database
+        .index_report_stack_traces(between)
+        .await
+        .expect("index a report from after the fix");
+    assert_eq!(issue_and_state(between).await, triage);
+    assert_eq!(
+        database
+            .update_release("2026.48.1", november(29) + Duration::hours(1), 999)
+            .await
+            .expect("correct when the release with the fix was published"),
+        1
+    );
+    assert_eq!(issue_and_state(between).await, resolved);
+    assert_eq!(issue_and_state(regression).await, triage);
+
+    // A maintainer's unlinking holds when the same release is saved again, and when another release is listed.
+    database
+        .unlink_report_from_issue(fixed_issue, between, 999)
+        .await
+        .expect("unlink a report from before the fix");
+    assert_eq!(issue_and_state(between).await, triage);
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(fixed_issue, Some("2026.48.1"), 999)
+            .await
+            .expect("save the same release again"),
+        0
+    );
+    assert_eq!(issue_and_state(between).await, triage);
+    assert_eq!(
+        database
+            .add_release("2026.47.9", november(25), 999)
+            .await
+            .expect("list a release with no reports"),
+        0
+    );
+    assert_eq!(issue_and_state(between).await, triage);
+
+    // A release that an issue names can't be removed.
+    assert!(database.remove_release("2026.48.1", 999).await.is_err());
+    let linked: serde_json::Value =
+        sqlx::query_scalar("SELECT details FROM audit_events WHERE action = $1 AND entity_id = $2")
+            .bind(AuditAction::ReportUpdateIssue.as_str())
+            .bind(older.0)
+            .fetch_one(pool)
+            .await
+            .expect("read the audit event of linking a report from an older release");
+    assert_eq!(linked["source"], "stack_signature");
+    assert_eq!(linked["fixed_in"], "2026.48.1");
+    let alert_queued: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM discord_report_notifications WHERE report_id = $1)")
+            .bind(older)
+            .fetch_one(pool)
+            .await
+            .expect("check the alert of a linked report");
+    assert!(!alert_queued);
+
+    // A possible regression is suggested on both sides.
+    let suggested = database
+        .potential_issue_matches(regression)
+        .await
+        .expect("find issues for a possible regression");
+    assert!(suggested.iter().any(|issue| {
+        issue.id == fixed_issue
+            && issue.fixed_in_version.as_deref() == Some("2026.48.1")
+            && issue.fixed_at == Some(november(29) + Duration::hours(1))
+    }));
+    let matches = database
+        .issue_signature_matches(fixed_issue, true)
+        .await
+        .expect("find reports in triage with the issue's signature");
+    assert!(matches.iter().any(|candidate| candidate.id == regression));
+
+    // It can't be added to the resolved issue, which would resolve it, but only by reopening the issue as a regression.
+    assert!(
+        database
+            .assign_report_to_issue(regression, fixed_issue, 999)
+            .await
+            .is_err()
+    );
+    assert_eq!(issue_and_state(regression).await, triage);
+
+    // A report from a release with the fix but with another signature is added, as a maintainer chooses.
+    let other_crash_stack = "#0 fedcba9876543210 0xb00 Web::HTML::HTMLMediaElement::other_crash() at /WebContent\n#1 fedcba9876543210 0xc00 Web::Page::other_caller() at /WebContent";
+    let other_crash = insert_stack_report_from(pool, other_crash_stack, 0, "2026.48.1").await;
+    database
+        .index_report_stack_traces(other_crash)
+        .await
+        .expect("index a report with another signature");
+    database
+        .assign_report_to_issue(other_crash, fixed_issue, 999)
+        .await
+        .expect("add a report with another signature to the resolved issue");
+    assert_eq!(issue_and_state(other_crash).await, resolved);
+
+    // Adding several reports compares them with the issue's reports from before, so one from before the fix that is
+    // linked first doesn't turn one from the release with the fix into a possible regression.
+    let selected_stack = "#0 fedcba9876543210 0xd00 Web::HTML::HTMLMediaElement::selected_crash() at /WebContent\n#1 fedcba9876543210 0xe00 Web::Page::selected_caller() at /WebContent";
+    let selected_before_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.47.7").await;
+    let selected_with_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.48.1").await;
+    for report in [selected_before_fix, selected_with_fix] {
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a selected report");
+    }
+    database
+        .assign_reports_to_issue(&[selected_with_fix, selected_before_fix], fixed_issue, 999)
+        .await
+        .expect("add reports from before and with the fix together");
+    assert_eq!(issue_and_state(selected_before_fix).await, resolved);
+    assert_eq!(issue_and_state(selected_with_fix).await, resolved);
+
+    // Forgetting the release links nothing.
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(fixed_issue, None, 999)
+            .await
+            .expect("forget the release that fixed the issue"),
+        0
+    );
+    assert_eq!(
+        database
+            .find_issue(fixed_issue)
+            .await
+            .expect("read the issue")
+            .expect("the issue exists")
+            .fixed_in_version,
+        None
+    );
+
+    // Saving the release again leaves a report in triage that an open issue's reports share a signature with too, as the
+    // stack indexer would.
+    let shared_with_open_issue = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
+    database
+        .index_report_stack_traces(shared_with_open_issue)
+        .await
+        .expect("index a report while no issue takes it");
+    let open_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state
+         ) VALUES (
+            $1, 'The same crash, still open', 60003,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60003',
+            'LadybirdBrowser/ladybird', 'open', 'unresolved'
+         )",
+    )
+    .bind(open_issue)
+    .execute(pool)
+    .await
+    .expect("create an open issue");
+    let open_seed = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
+    database
+        .index_report_stack_traces(open_seed)
+        .await
+        .expect("index the open issue's report");
+    database
+        .assign_report_to_issue(open_seed, open_issue, 999)
+        .await
+        .expect("link the open issue's report");
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(fixed_issue, Some("2026.48.1"), 999)
+            .await
+            .expect("save the release again"),
+        0
+    );
+    assert_eq!(issue_and_state(shared_with_open_issue).await, triage);
+
+    // A rejected report doesn't give its issue a signature to link reports by.
+    let rejected_stack = "#0 fedcba9876543210 0x500 Web::HTML::HTMLMediaElement::rejected_seed() at /WebContent\n#1 fedcba9876543210 0x600 Web::Page::rejected_caller() at /WebContent";
+    let rejected_seed_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state, resolved_at
+         ) VALUES (
+            $1, 'Fixed, with a rejected report', 60004,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60004',
+            'LadybirdBrowser/ladybird', 'closed', 'resolved', now()
+         )",
+    )
+    .bind(rejected_seed_issue)
+    .execute(pool)
+    .await
+    .expect("create a resolved issue");
+    let rejected_seed = insert_stack_report_from(pool, rejected_stack, 10, "2026.47.7").await;
+    database
+        .index_report_stack_traces(rejected_seed)
+        .await
+        .expect("index the issue's report");
+    database
+        .assign_report_to_issue(rejected_seed, rejected_seed_issue, 999)
+        .await
+        .expect("link the issue's report");
+    database
+        .set_report_state(rejected_seed, ReportState::Rejected, 999, None)
+        .await
+        .expect("reject the issue's report");
+    let same_signature = insert_stack_report_from(pool, rejected_stack, 5, "2026.47.7").await;
+    database
+        .index_report_stack_traces(same_signature)
+        .await
+        .expect("index a report with the rejected report's signature");
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(rejected_seed_issue, Some("2026.47.9"), 999)
+            .await
+            .expect("save the release that fixed the issue"),
+        0
+    );
+    assert_eq!(issue_and_state(same_signature).await, triage);
+    // Nor does it make the issue suggest itself for reports with that signature, on either side.
+    let suggested = database
+        .potential_issue_matches(same_signature)
+        .await
+        .expect("find issues for a report with the rejected report's signature");
+    assert!(suggested.iter().all(|issue| issue.id != rejected_seed_issue));
+    let matches = database
+        .issue_signature_matches(rejected_seed_issue, true)
+        .await
+        .expect("find reports with the signature of the issue's accepted reports");
+    assert!(matches.iter().all(|candidate| candidate.id != same_signature));
+
+    // Once that issue is rejected, its release can be removed, which clears the issue's Fixed in.
+    database
+        .reject_issue(rejected_seed_issue, 999, IssueReportAction::Unlink)
+        .await
+        .expect("reject the issue");
+    let listed = database.releases().await.expect("list the releases");
+    let release = listed
+        .iter()
+        .find(|release| release.version == "2026.47.9")
+        .expect("the release is listed");
+    assert_eq!(release.fixed_issue_count, 0);
+    database
+        .remove_release("2026.47.9", 999)
+        .await
+        .expect("remove a release that only a rejected issue names");
+    assert_eq!(
+        database
+            .find_issue(rejected_seed_issue)
+            .await
+            .expect("read the rejected issue")
+            .expect("the rejected issue exists")
+            .fixed_in_version,
+        None
+    );
+
+    // A resolved issue that doesn't name a release with its fix doesn't keep another one's reports in triage, as it
+    // doesn't for the stack indexer.
+    let shared_stack = "#0 fedcba9876543210 0x700 Web::HTML::HTMLMediaElement::shared_signature() at /WebContent\n#1 fedcba9876543210 0x800 Web::Page::shared_caller() at /WebContent";
+    let mut shared_issues = Vec::new();
+    for (title, number) in [
+        ("Fixed in a release, again", 60005),
+        ("Fixed, with no release named", 60006),
+    ] {
+        let issue = IssueId::new();
+        sqlx::query(
+            "INSERT INTO issues (
+                id, title, github_number, github_url, github_repository, github_state, state, resolved_at
+             ) VALUES (
+                $1, $2, $3, 'https://github.com/LadybirdBrowser/ladybird/issues/' || $3,
+                'LadybirdBrowser/ladybird', 'closed', 'resolved', now()
+             )",
+        )
+        .bind(issue)
+        .bind(title)
+        .bind(number)
+        .execute(pool)
+        .await
+        .expect("create a resolved issue");
+        let seed = insert_stack_report_from(pool, shared_stack, 10, "2026.47.7").await;
+        database
+            .index_report_stack_traces(seed)
+            .await
+            .expect("index the issue's report");
+        database
+            .assign_report_to_issue(seed, issue, 999)
+            .await
+            .expect("link the issue's report");
+        shared_issues.push(issue);
+    }
+    let shared = insert_stack_report_from(pool, shared_stack, 5, "2026.47.7").await;
+    database
+        .index_report_stack_traces(shared)
+        .await
+        .expect("index a report that both issues' reports share a signature with");
+    assert_eq!(
+        database
+            .set_issue_fixed_in_version(shared_issues[0], Some("2026.48.1"), 999)
+            .await
+            .expect("save the release that fixed one of the issues"),
+        1
+    );
+    assert_eq!(
+        issue_and_state(shared).await,
+        (Some(shared_issues[0]), "resolved".to_owned())
+    );
+
+    // A report's suggestions keep an open issue, and a resolved one that it could be a regression of, even with fewer
+    // reports than five resolved ones it predates the fix of.
+    let crowded_stack = "#0 fedcba9876543210 0x900 Web::HTML::HTMLMediaElement::crowded_signature() at /WebContent\n#1 fedcba9876543210 0xa00 Web::Page::crowded_caller() at /WebContent";
+    let insert_unmatched_report = |minutes_ago: i32| async move {
+        let report = insert_stack_report_from(pool, crowded_stack, minutes_ago, "2026.47.7").await;
+        sqlx::query("UPDATE reports SET auto_match_eligible = false WHERE id = $1")
+            .bind(report)
+            .execute(pool)
+            .await
+            .expect("keep a report from being matched");
+        database
+            .index_report_stack_traces(report)
+            .await
+            .expect("index a report with the crowded signature");
+        report
+    };
+    for number in 60007..60012 {
+        let issue = IssueId::new();
+        sqlx::query(
+            "INSERT INTO issues (
+                id, title, github_number, github_url, github_repository, github_state, state, resolved_at,
+                fixed_in_version
+             ) VALUES (
+                $1, 'Fixed in a release, once more', $2, 'https://github.com/LadybirdBrowser/ladybird/issues/' || $2,
+                'LadybirdBrowser/ladybird', 'closed', 'resolved', now(), '2026.48.1'
+             )",
+        )
+        .bind(issue)
+        .bind(number)
+        .execute(pool)
+        .await
+        .expect("create a resolved issue that names its fix release");
+        for _ in 0..2 {
+            let seed = insert_unmatched_report(10).await;
+            database
+                .assign_report_to_issue(seed, issue, 999)
+                .await
+                .expect("link a report of the resolved issue");
+        }
+    }
+    let crowded_open_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state
+         ) VALUES (
+            $1, 'The crowded crash, still open', 60012,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60012',
+            'LadybirdBrowser/ladybird', 'open', 'unresolved'
+         )",
+    )
+    .bind(crowded_open_issue)
+    .execute(pool)
+    .await
+    .expect("create an open issue");
+    let open_seed = insert_unmatched_report(10).await;
+    database
+        .assign_report_to_issue(open_seed, crowded_open_issue, 999)
+        .await
+        .expect("link the open issue's report");
+    // Its report was linked before the issue named the release with its fix.
+    let crowded_regressed_issue = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (
+            id, title, github_number, github_url, github_repository, github_state, state, resolved_at
+         ) VALUES (
+            $1, 'The crowded crash, fixed in its release', 60013,
+            'https://github.com/LadybirdBrowser/ladybird/issues/60013',
+            'LadybirdBrowser/ladybird', 'closed', 'resolved', now()
+         )",
+    )
+    .bind(crowded_regressed_issue)
+    .execute(pool)
+    .await
+    .expect("create a resolved issue");
+    let regressed_seed = insert_unmatched_report(10).await;
+    database
+        .assign_report_to_issue(regressed_seed, crowded_regressed_issue, 999)
+        .await
+        .expect("link the report of the resolved issue");
+    sqlx::query("UPDATE issues SET fixed_in_version = '2026.47.7' WHERE id = $1")
+        .bind(crowded_regressed_issue)
+        .execute(pool)
+        .await
+        .expect("name the report's release as the one with the fix");
+    let crowded = insert_unmatched_report(5).await;
+    let suggested: Vec<IssueId> = database
+        .potential_issue_matches(crowded)
+        .await
+        .expect("find issues for a report that seven issues match")
+        .into_iter()
+        .map(|issue| issue.id)
+        .collect();
+    assert_eq!(suggested[..2], [crowded_open_issue, crowded_regressed_issue]);
+}
+
 async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minutes_ago: i32) -> ReportId {
+    insert_stack_report_from(pool, stack, minutes_ago, "matching-test").await
+}
+
+async fn insert_stack_report_from(
+    pool: &sqlx::PgPool,
+    stack: &str,
+    minutes_ago: i32,
+    client_version: &str,
+) -> ReportId {
     let report_id = ReportId::new();
     // One transaction, so the announcement that a report is ready is delivered only once its stack is there to be
     // found.
@@ -2761,7 +3340,7 @@ async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minu
             id, submission_id, manifest_digest, kind, client_version,
             build, storage_state, staging_id, created_at
          ) VALUES (
-            $1, $2, repeat('d', 64), 'crash', 'matching-test',
+            $1, $2, repeat('d', 64), 'crash', $5,
             'release', 'ready', $3, now() - make_interval(mins => $4)
          )",
     )
@@ -2769,6 +3348,7 @@ async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minu
     .bind(SubmissionId::new())
     .bind(UploadId::new())
     .bind(minutes_ago)
+    .bind(client_version)
     .execute(&mut *transaction)
     .await
     .expect("insert matching test report");

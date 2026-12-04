@@ -16,6 +16,8 @@ const REPORT_ID: &str = "01a0a536-01cd-7ac7-a3cf-ae6a2d5030e5";
 const SUBMISSION_ID: &str = "01a0a536-01d0-7c59-9b22-b9b210042528";
 const STAGING_ID: &str = "01a0a536-01d2-7668-ad21-8f997d60ebb3";
 const WEB_CONTENT_STACK: &str = include_str!("../../tests/fixtures/webcontent-stack.txt");
+/// The stack of the resolved issue's reports, so that they have a signature of their own.
+const RESOLVED_STACK: &str = "#0 fedcba9876543210 0x300 Web::HTML::HTMLMediaElement::fixed_in_release() at /WebContent\n#1 fedcba9876543210 0x400 Web::Page::fixed_in_caller() at /WebContent";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -42,6 +44,7 @@ async fn main() -> Result<()> {
             report_fields,
             reports,
             issues,
+            releases,
             sessions,
             maintainers
          RESTART IDENTITY CASCADE",
@@ -367,6 +370,73 @@ async fn main() -> Result<()> {
             confirmed: false,
         },
     )
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO releases (version, published_at) VALUES
+            ('2026.47.7', '2026-11-23T01:04:31Z'),
+            ('2026.48.1', '2026-11-28T23:14:59Z'),
+            ('2026.48.2', '2026-11-30T02:06:48Z')",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
+    // Three reports in triage share the resolved issue's signature: one from a release published before the one the fix
+    // test gives the issue, one from a later release, and one from a source build, which isn't a listed release.
+    for (client_version, hours_ago) in [("2026.47.7", 4), ("2026.48.2", 3), ("0.1.0", 2)] {
+        insert_example_report(
+            &mut transaction,
+            ExampleReport {
+                kind: ReportKind::Crash,
+                client_version,
+                build: "FixedOS · arm64 · Release",
+                platform: "FixedOS",
+                architecture: "arm64",
+                hours_ago,
+                issue_id: None,
+                confirmed: false,
+            },
+        )
+        .await?;
+    }
+    // A rejected report from the later release shares it too, so it can't reopen the issue as a regression.
+    insert_example_report(
+        &mut transaction,
+        ExampleReport {
+            kind: ReportKind::Crash,
+            client_version: "2026.48.2",
+            build: "FixedOS · x86_64 · Release",
+            platform: "FixedOS",
+            architecture: "x86_64",
+            hours_ago: 1,
+            issue_id: None,
+            confirmed: false,
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE reports SET state = 'rejected' WHERE build = 'FixedOS · x86_64 · Release'")
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query(
+        "UPDATE report_fields SET value = $1
+         WHERE key = 'stack'
+            AND report_id IN (
+                SELECT id FROM reports
+                WHERE client_version = 'Resolved fixture' OR build LIKE 'FixedOS · %'
+            )",
+    )
+    .bind(serde_json::json!(RESOLVED_STACK))
+    .execute(&mut *transaction)
+    .await?;
+    // The signal is part of the signature, and the issue's report has one, as reports linked to an issue do here.
+    sqlx::query(
+        "INSERT INTO report_fields
+            (report_id, key, kind, value, recognized_at_submission)
+         SELECT id, 'signal', 'text', '\"SIGABRT\"'::jsonb, true
+         FROM reports
+         WHERE build LIKE 'FixedOS · %'",
+    )
+    .execute(&mut *transaction)
     .await?;
 
     // Keep one older, exact-signature report in triage for the issue view. Historical reports are reviewed by a

@@ -40,6 +40,23 @@ A report that is linked to an issue is confirmed while the issue is open and res
 reopening an issue, on GitHub or here, moves its reports along, and the audit log records those changes without an
 actor. Resolved reports are not in the default list; `state:resolved` finds them.
 
+A resolved issue takes no reports automatically, unless its **Fixed in** box names the first release with the fix, from
+the releases listed in Settings. Every release published after it is taken to have the fix too. Saving a release links
+the crash reports in triage with the issue's signature that come from releases published before it, which resolves them.
+Later reports from those releases are linked as they arrive. Reports from the named release or later, which may be
+regressions, stay in triage: The issue page lists them under **Possible regressions**, and their own pages suggest the
+issue with a **Possible regression** badge. Reports from versions that aren't listed are never linked this way, until
+their release is added. Clearing the box links nothing, and a report that was unlinked from an issue isn't linked this
+way again. If an open issue's reports share the signature, that issue takes new reports as they arrive, and saving
+leaves the reports already in triage where they are. A report also stays in triage when its signature is shared by two
+open issues, or, with no open issue, by two resolved issues that name their fix release; a resolved issue without one
+doesn't count.
+
+A possible regression isn't linked to its resolved issue, which would resolve it. **Reopen as regression…** asks first,
+then reopens the GitHub issue as you, with a public comment that you can change or leave empty, clears **Fixed in**, and
+links the report, which the reopened issue confirms. Other reports of the issue are confirmed again too, as when it's
+reopened on GitHub. A possible regression that is a different crash with the same signature can get an issue of its own.
+
 Report actions can confirm a report, return an unlinked report to triage, or reject a report with a confirmation dialog.
 The dialog takes an optional reason of up to 500 characters, which the audit log records with the rejection and the
 report’s activity list shows in full. Rejected reports remain available through `state:rejected`; retention still
@@ -139,12 +156,21 @@ an older public API cannot read the configuration afterwards.
 Recognized field definitions control labels, value types, and display order. Drag a row handle to reorder it; the new
 order is saved immediately. Unknown fields remain available in reports until a definition is added.
 
+**Releases** lists the Ladybird releases and when each was published, in UTC. Add a release when it is published, with
+its version exactly as the release's reports send it. A release's time can be changed, and a release can be removed
+unless an issue's **Fixed in** names it. A rejected or merged issue doesn't count, and removing the release clears its
+**Fixed in**. Adding a release, or changing its time, links its reports in triage that this places before an issue's
+fix. Changing the time of a release that **Fixed in** names links the issue's reports as saving **Fixed in** does.
+Links aren't undone: When a corrected time, or an earlier **Fixed in**, places a linked report's release at or after the
+fix, unlink the report to return it to triage as a possible regression.
+
 ## Audit log
 
 The audit log records report submissions, sign-ins and sign-outs, configuration changes, field definition changes,
-source blocks, and issue actions. Action names describe the operation; details record the affected fields or state
-transition. For example, `report.update_state` includes `from` and `to` values. Configuration events record changed
-setting paths without storing their values again. Anonymous report submission events have no maintainer actor.
+release list changes, source blocks, and issue actions. Action names describe the operation; details record the
+affected fields or state transition. For example, `report.update_state` includes `from` and `to` values. Configuration
+events record changed setting paths without storing their values again. Anonymous report submission events have no
+maintainer actor.
 
 `session.denied` records a GitHub account that completed sign-in but is not on the authorization team. Its login is
 shown in the actor column and its GitHub ID is in the details. Repeated denials are limited by
