@@ -1731,8 +1731,9 @@ test.describe("authenticated management UI", () => {
     });
     await linkDialog.getByRole("button", { name: "Link issue" }).click();
     await expect(page.getByRole("link", { name: "Issue #6200" })).toBeVisible();
-    await expect(page.getByText("The Reports link could not be added"))
-      .toBeVisible();
+    const fieldWarning = page.getByText("The Reports link could not be added");
+    await expect(fieldWarning).toBeVisible();
+    await expect(fieldWarning).toHaveCSS("border-top-style", "solid");
     const publicField = await page.request.get(
       `${fakeGithub}/test/issue-field/6200`,
     );
