@@ -129,8 +129,7 @@ impl AdminDatabase {
         sql.push_bind(STACK_SIGNATURE_VERSION).push(
             ")
                 AS signature,
-                (SELECT count(*) FROM audit_events WHERE entity_id = reports.id AND action = 'report.resubmitted')
-                AS resubmissions
+                (SELECT count(*) FROM report_repeats WHERE report_repeats.report_id = reports.id) AS resubmissions
              FROM reports
              WHERE reports.storage_state = 'ready'",
         );
