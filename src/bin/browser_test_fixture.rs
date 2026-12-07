@@ -505,22 +505,34 @@ async fn main() -> Result<()> {
         .execute(&mut *transaction)
         .await?;
 
-    // The source of the newest pagination report sent it twice more, as a browser caught in a crash loop would.
+    // The source of the newest pagination report sent it twice more, as a browser caught in a crash loop would. The
+    // repeats and their submissions have version 7 IDs, as those a client is given: 01a0a536-0000-7000-8000-000000000001
+    // and …002, and …011 and …012.
     sqlx::query(
-        "INSERT INTO audit_events (action, entity_id, details, created_at)
+        "WITH repeats AS (
+            INSERT INTO report_repeats (id, report_id, submission_id, manifest_digest, received_at)
+            SELECT
+                format('01a0a536-0000-7000-8000-%s', lpad(repeat::text, 12, '0'))::uuid,
+                newest.id,
+                format('01a0a536-0000-7000-8000-%s', lpad((repeat + 10)::text, 12, '0'))::uuid,
+                newest.manifest_digest,
+                newest.created_at + make_interval(mins => repeat)
+            FROM (
+                SELECT id, manifest_digest, created_at
+                FROM reports
+                WHERE client_version = 'Pagination fixture'
+                ORDER BY created_at DESC
+                LIMIT 1
+            ) AS newest, generate_series(1, 2) AS repeat
+            RETURNING id, report_id, submission_id, manifest_digest, received_at
+         )
+         INSERT INTO audit_events (action, entity_id, details, created_at)
          SELECT
             $1,
-            id,
-            jsonb_build_object(
-                'report_id', gen_random_uuid(),
-                'submission_id', gen_random_uuid(),
-                'manifest_digest', manifest_digest
-            ),
-            created_at + make_interval(mins => repeat)
-         FROM reports, generate_series(1, 2) AS repeat
-         WHERE client_version = 'Pagination fixture'
-         ORDER BY created_at DESC
-         LIMIT 2",
+            report_id,
+            jsonb_build_object('report_id', id, 'submission_id', submission_id, 'manifest_digest', manifest_digest),
+            received_at
+         FROM repeats",
     )
     .bind(AuditAction::ReportResubmitted)
     .execute(&mut *transaction)

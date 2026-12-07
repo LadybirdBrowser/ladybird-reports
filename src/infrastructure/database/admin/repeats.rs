@@ -114,8 +114,20 @@ async fn lock_repeat_checks(connection: &mut PgConnection) -> Result<()> {
 
 /// Deletes a repeat and records it on the report it repeats, at the time it was received. Its fields and attachments
 /// go with it, and its files once this is committed. Its challenge goes as well, rather than being freed for another
-/// submission, and its own submission event, which the new event takes the place of.
+/// submission, and its own submission event, which the new event takes the place of. Repeats already recorded on it
+/// move to the report it repeats, with their events: `fold_earlier_repeats` can fold a report that was shown, and
+/// repeated, before an earlier copy of it was stored.
 async fn fold_repeat(connection: &mut PgConnection, report: &Submission, original: ReportId) -> Result<RepeatCheck> {
+    // Moved before the report is deleted, which would delete them with it.
+    sqlx::query(
+        "WITH events AS (UPDATE audit_events SET entity_id = $2 WHERE entity_id = $1 AND action = $3)
+         UPDATE report_repeats SET report_id = $2 WHERE report_id = $1",
+    )
+    .bind(report.id)
+    .bind(original)
+    .bind(AuditAction::ReportResubmitted)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query(
         "WITH
             challenge AS (DELETE FROM challenges WHERE report_id = $1),
@@ -125,7 +137,18 @@ async fn fold_repeat(connection: &mut PgConnection, report: &Submission, origina
     .bind(report.id)
     .execute(&mut *connection)
     .await?;
-    // The event keeps what a retry of the submission is matched by, so that it receives the same receipt.
+    // The repeat keeps what a retry of the submission is matched by, so that it receives the same receipt.
+    sqlx::query(
+        "INSERT INTO report_repeats (id, report_id, submission_id, manifest_digest, received_at)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(report.id)
+    .bind(original)
+    .bind(report.submission_id)
+    .bind(&report.manifest_digest)
+    .bind(report.created_at)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query(
         "INSERT INTO audit_events (action, entity_id, details, created_at)
          VALUES ($1, $2, $3, $4)",

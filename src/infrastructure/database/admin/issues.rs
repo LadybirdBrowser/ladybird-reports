@@ -339,14 +339,13 @@ impl AdminDatabase {
         let load_reports = async {
             let mut reports: Vec<ReportSummary> = sqlx::query_as(
                 "SELECT id, kind, client_version, state, created_at,
-                    (SELECT count(*) FROM audit_events WHERE entity_id = reports.id AND action = $2) AS resubmissions
+                    (SELECT count(*) FROM report_repeats WHERE report_repeats.report_id = reports.id) AS resubmissions
                  FROM reports
                  WHERE issue_id = $1
                     AND storage_state = 'ready'
                  ORDER BY created_at DESC",
             )
             .bind(issue_id)
-            .bind(AuditAction::ReportResubmitted)
             .fetch_all(&self.pool)
             .await?;
             self.populate_report_titles(&mut reports).await?;

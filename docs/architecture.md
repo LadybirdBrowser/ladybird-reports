@@ -96,12 +96,13 @@ until the stack indexer of the admin service has checked it and made it `ready`.
 an advisory lock, against the shown reports from the same submission source: first their kind, client version and build,
 then their fields, leaving out the `failure_reason` the admin service derives itself, and then their attachments'
 references, names, types, sizes and digests. A report that matches one is deleted, with its files, challenge and
-submission event, and recorded as a `report.resubmitted` audit event of the earlier report, at the time it was received.
-The event keeps the repeat's ID, submission ID and manifest digest, which `find_report_receipt` reads, so a retry of the
-submission receives the same receipt. The same report from another source remains a report of its own, because the
-number of sources that hit a problem means something. When the admin service starts, it folds the reports in triage that
+submission event, and recorded in `report_repeats` on the earlier report, at the time it was received, with its ID,
+submission ID and manifest digest. `find_report_receipt` reads them, so a retry of the submission receives the same
+receipt, and they are deleted with the report they repeat. A `report.resubmitted` audit event of the earlier report
+records the repeat in its activity. The same report from another source remains a report of its own, because the number
+of sources that hit a problem means something. When the admin service starts, it folds the reports in triage that
 repeated an earlier one before reports were checked on arrival in the same way, as long as their source identifier is
-kept and no maintainer has linked them to an issue.
+kept and no maintainer has linked them to an issue. A folded report's own repeats move to the report it repeats.
 
 ## Discord notifications
 
