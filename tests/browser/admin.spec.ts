@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 // The addresses of the test server and the fake GitHub, as set in playwright.config.ts.
 const adminUrl = "http://127.0.0.1:3100";
@@ -1042,6 +1043,55 @@ test.describe("authenticated management UI", () => {
     await expect(reports).toHaveCount(61);
     expect(page.url()).toBe(initialUrl);
     await expect(page.getByRole("button", { name: "Show more…" })).toHaveCount(0);
+  });
+
+  test("lists reports as JSON a page at a time, with their fields", async ({ page, playwright }) => {
+    const first = await (await page.request.get("/api/reports")).json();
+    expect(first.reports).toHaveLength(50);
+    expect(first.next).toMatch(/^\/api\/reports\?/);
+    const second = await (await page.request.get(first.next)).json();
+    expect(second.reports).toHaveLength(11);
+    expect(second.next).toBeNull();
+
+    const reports = [...first.reports, ...second.reports];
+    expect(new Set(reports.map((report) => report.id)).size).toBe(61);
+    expect(reports.every((report) => ["triage", "confirmed"].includes(report.state))).toBe(true);
+    expect(reports.some((report) => report.state === "confirmed" && report.issue_id !== null)).toBe(true);
+    expect(reports.filter((report) => report.times_received === 3)).toHaveLength(1);
+
+    // Everything received after the oldest of them, paged the same way.
+    const oldest = reports.at(-1);
+    const newer = await (await page.request.get(`/api/reports?after=${encodeURIComponent(oldest.received_at)}`)).json();
+    expect(newer.reports).toHaveLength(50);
+    expect(new URL(newer.next, adminUrl).searchParams.has("after")).toBe(true);
+    const rest = await (await page.request.get(newer.next)).json();
+    expect(rest.next).toBeNull();
+    expect([...newer.reports, ...rest.reports].map((report) => report.id))
+      .toEqual(reports.slice(0, -1).map((report) => report.id));
+
+    const search = encodeURIComponent(`id:${reportId}`);
+    const found = await (await page.request.get(`/api/reports?q=${search}`)).json();
+    expect(found.reports).toHaveLength(1);
+    expect(found.reports[0]).toMatchObject({
+      id: reportId,
+      kind: "web_compat",
+      state: "triage",
+      version: "0.1.0-browser-test",
+      build: "debug",
+      times_received: 1,
+      issue_id: null,
+    });
+    const fields = found.reports[0].fields;
+    expect(fields.stack).toBe(readFileSync("tests/fixtures/webcontent-stack.txt", "utf8").trim());
+    expect(fields.platform).toBe("macOS");
+    expect(fields["future-field"]).toBe("<script>window.fixtureWasExecuted = true</script>");
+    expect(fields.platform_features[0].id).toBe("gpu_painting");
+
+    // A context made here takes the session of this group unless it is given none.
+    const anonymous = await playwright.request.newContext({ storageState: { cookies: [], origins: [] } });
+    const refused = await anonymous.get(`${adminUrl}/api/reports`, { maxRedirects: 0 });
+    expect(refused.status()).toBe(303);
+    expect(refused.headers()["location"]).toMatch(/^\/login/);
   });
 
   test("blocks and unblocks the submission source from the report actions", async ({ page }) => {

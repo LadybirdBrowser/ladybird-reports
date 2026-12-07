@@ -7,6 +7,7 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::{
     application::{IssueProposal, propose_issue, title_for_report},
@@ -40,6 +41,7 @@ pub struct ReportFilters {
     issue: Option<IssueId>,
     since: Option<NaiveDate>,
     until: Option<NaiveDate>,
+    after: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
     before_id: Option<ReportId>,
 }
@@ -90,6 +92,28 @@ impl From<ReportSummary> for ReportRow {
             signature: report.signature,
         }
     }
+}
+
+#[derive(Serialize)]
+pub struct ReportListResponse {
+    reports: Vec<ReportListEntry>,
+    /// The address of the next page, while there is one.
+    next: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ReportListEntry {
+    id: ReportId,
+    kind: &'static str,
+    title: String,
+    state: &'static str,
+    version: String,
+    build: String,
+    received_at: DateTime<Utc>,
+    times_received: i64,
+    signature: Option<String>,
+    issue_id: Option<IssueId>,
+    fields: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -338,6 +362,46 @@ pub async fn list(
 }
 
 async fn load_report_list(state: &AdminState, filters: &ReportFilters) -> Result<ReportListTemplate> {
+    let (reports, next_page) = report_page(state, filters, "/api/report-list").await?;
+    let reports = reports.into_iter().map(ReportRow::from).collect();
+
+    Ok(ReportListTemplate { reports, next_page })
+}
+
+pub async fn json_list(
+    State(state): State<AdminState>,
+    Query(filters): Query<ReportFilters>,
+) -> Result<Json<ReportListResponse>> {
+    let (reports, next) = report_page(&state, &filters, "/api/reports").await?;
+    let ids = reports.iter().map(|report| report.id).collect::<Vec<_>>();
+    let mut fields = state.database.fields_by_report(&ids).await?;
+
+    let reports = reports
+        .into_iter()
+        .map(|report| ReportListEntry {
+            id: report.id,
+            kind: report.kind.as_str(),
+            title: report.title,
+            state: report.state.as_str(),
+            version: report.client_version,
+            build: report.build,
+            received_at: report.created_at,
+            times_received: report.resubmissions + 1,
+            signature: report.signature,
+            issue_id: report.issue_id,
+            fields: fields.remove(&report.id).unwrap_or_default(),
+        })
+        .collect();
+
+    Ok(Json(ReportListResponse { reports, next }))
+}
+
+/// A page of the reports that the filters find, and the address of the next page at `path`, if there is one.
+async fn report_page(
+    state: &AdminState,
+    filters: &ReportFilters,
+    path: &str,
+) -> Result<(Vec<ReportSummary>, Option<String>)> {
     if filters.before.is_some() != filters.before_id.is_some() {
         return Err(AppError::InvalidRequest("Incomplete report cursor"));
     }
@@ -347,6 +411,7 @@ async fn load_report_list(state: &AdminState, filters: &ReportFilters) -> Result
         issue_id: filters.issue,
         since: filters.since,
         until: filters.until,
+        after: filters.after,
         before: filters.before,
         before_id: filters.before_id,
     };
@@ -354,10 +419,12 @@ async fn load_report_list(state: &AdminState, filters: &ReportFilters) -> Result
     let mut reports = state.database.list_reports(&query).await?;
     let has_more = reports.len() > REPORT_PAGE_SIZE;
     reports.truncate(REPORT_PAGE_SIZE);
-    let next_page = has_more.then(|| next_page_url(filters, reports.last())).flatten();
-    let reports = reports.into_iter().map(ReportRow::from).collect();
+    let next_page = reports
+        .last()
+        .filter(|_| has_more)
+        .map(|last| filters.next_page_url(path, last));
 
-    Ok(ReportListTemplate { reports, next_page })
+    Ok((reports, next_page))
 }
 
 pub async fn search_options(
@@ -1342,32 +1409,34 @@ fn format_attachment_size(bytes: i64) -> String {
     format!("{size:.precision$} {unit}")
 }
 
-fn next_page_url(
-    filters: &ReportFilters,
-    last: Option<&crate::infrastructure::database::ReportSummary>,
-) -> Option<String> {
-    let last = last?;
-    let mut url = reqwest::Url::parse("http://localhost/api/report-list").expect("static URL is valid");
+impl ReportFilters {
+    /// The page after `last` at `path`, with the same filters.
+    fn next_page_url(&self, path: &str, last: &ReportSummary) -> String {
+        let mut url = reqwest::Url::parse("http://localhost/").expect("static URL is valid");
 
-    {
-        let mut query = url.query_pairs_mut();
-        query
-            .append_pair("q", &filters.q)
-            .append_pair("before", &last.created_at.to_rfc3339())
-            .append_pair("before_id", &last.id.to_string());
+        {
+            let mut query = url.query_pairs_mut();
+            query
+                .append_pair("q", &self.q)
+                .append_pair("before", &last.created_at.to_rfc3339())
+                .append_pair("before_id", &last.id.to_string());
 
-        if let Some(issue_id) = filters.issue {
-            query.append_pair("issue", &issue_id.to_string());
+            if let Some(issue_id) = self.issue {
+                query.append_pair("issue", &issue_id.to_string());
+            }
+            if let Some(since) = self.since {
+                query.append_pair("since", &since.to_string());
+            }
+            if let Some(until) = self.until {
+                query.append_pair("until", &until.to_string());
+            }
+            if let Some(after) = self.after {
+                query.append_pair("after", &after.to_rfc3339());
+            }
         }
-        if let Some(since) = filters.since {
-            query.append_pair("since", &since.to_string());
-        }
-        if let Some(until) = filters.until {
-            query.append_pair("until", &until.to_string());
-        }
+
+        format!("{path}?{}", url.query().unwrap_or_default())
     }
-
-    Some(format!("/api/report-list?{}", url.query().unwrap_or_default()))
 }
 
 /// The label shown for a state and the badge tone, which is named after it.

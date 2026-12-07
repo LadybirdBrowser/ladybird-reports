@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use serde_json::{Map, Value};
 use sqlx::{Postgres, QueryBuilder, Row};
 
 use crate::{
@@ -121,6 +122,8 @@ impl AdminDatabase {
                 reports.client_version,
                 reports.state,
                 reports.created_at,
+                reports.issue_id,
+                reports.build,
                 (SELECT signatures.fingerprint
                  FROM report_stack_signatures AS signatures
                  WHERE signatures.report_id = reports.id
@@ -164,6 +167,10 @@ impl AdminDatabase {
             .push("::date IS NULL OR reports.created_at < ")
             .push_bind(query.until)
             .push("::date + interval '1 day') AND (")
+            .push_bind(query.after)
+            .push("::timestamptz IS NULL OR reports.created_at > ")
+            .push_bind(query.after)
+            .push(") AND (")
             .push_bind(query.before)
             .push("::timestamptz IS NULL OR (reports.created_at, reports.id) < (")
             .push_bind(query.before)
@@ -352,6 +359,32 @@ impl AdminDatabase {
         }
 
         Ok(())
+    }
+
+    /// Each report's submitted fields by key. A report without any has no entry.
+    pub async fn fields_by_report(&self, ids: &[ReportId]) -> Result<HashMap<ReportId, Map<String, Value>>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let ids = ids.iter().map(|id| id.0).collect::<Vec<_>>();
+        let rows = sqlx::query(
+            "SELECT report_id, jsonb_object_agg(key, value) AS fields
+             FROM report_fields
+             WHERE report_id = ANY($1)
+             GROUP BY report_id",
+        )
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row.get("fields") {
+                Value::Object(fields) => Some((row.get("report_id"), fields)),
+                _ => None,
+            })
+            .collect())
     }
 
     pub async fn report_details(&self, report_id: ReportId) -> Result<Option<ReportDetails>> {

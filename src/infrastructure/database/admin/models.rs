@@ -37,6 +37,7 @@ pub struct ReportQuery {
     pub issue_id: Option<IssueId>,
     pub since: Option<NaiveDate>,
     pub until: Option<NaiveDate>,
+    pub after: Option<DateTime<Utc>>,
     pub before: Option<DateTime<Utc>>,
     pub before_id: Option<ReportId>,
 }
@@ -89,6 +90,11 @@ pub struct ReportSummary {
     /// How often the source of the report sent it again after the first time.
     #[sqlx(default)]
     pub resubmissions: i64,
+    /// Read by the report list, which gives them in JSON.
+    #[sqlx(default)]
+    pub issue_id: Option<IssueId>,
+    #[sqlx(default)]
+    pub build: String,
 }
 
 #[derive(Clone, Debug)]

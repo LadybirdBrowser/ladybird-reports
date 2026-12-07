@@ -119,6 +119,21 @@ the source GitHub issue separately. When `github.reports_issue_field_id` is conf
 ensures its organization-only GitHub sidebar field links back to Reports. The field is set for newly created and
 existing tracked issues.
 
+## Reports as JSON
+
+`GET /api/reports` returns the reports a search finds as JSON, for scripts. It takes the parameters of the report list:
+`q` in the search syntax above, `issue`, and `since` and `until` as dates. Leaving `q` out applies the list's default;
+a `q` without a `state:` qualifier, even an empty one, matches every state. A page holds fifty reports, newest first,
+and `next` is the address of the next page, or `null` after the last one. Each report has its `id`, `kind`, `title`,
+`state`, `version`, `build`, `received_at`, `times_received`, stack `signature` and `issue_id`, and its submitted
+`fields` by key, with stack traces in full. Like the pages, it needs a signed-in session.
+
+`after`, a time in the form of `received_at`, keeps only the reports received after it. A report is only listed once the
+admin service has checked whether its source sent it before. That is usually soon after its files are stored, but waits
+while the admin service is down or behind, so a script that watches for new reports should ask from as long before the
+newest one it has seen as it can afford, and skip the IDs it already has. A report held up for longer than that is
+missed.
+
 ## Runtime settings
 
 A maintainer can share a report with an agent through **Share YAML** on the report page. One click creates a link,
