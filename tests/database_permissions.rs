@@ -1968,6 +1968,8 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     let late_report = insert_stack_report_for_matching(&admin_pool, "#0 in Announced::crash() at liblagom.so", 0).await;
     wait_until_indexed(&admin_pool, &[late_report]).await;
     indexer.abort();
+
+    assert_signatures_are_new_in_the_version_they_first_came_from(&admin_pool, &admin_database).await;
 }
 
 /// The reports of an issue are confirmed while it is open and resolved when it is, whichever way they are linked or the
@@ -2961,7 +2963,7 @@ async fn check_matching_an_issue_github_reopens(pool: &sqlx::PgPool, database: &
         "Reopened while a report is linked",
     )
     .await;
-    let from_before_fix = insert_stack_report_from(pool, reopened_stack, 0, "2026.47.7").await;
+    let from_before_fix = insert_stack_report(pool, "2026.47.7", reopened_stack, 0, &[]).await;
     let mut sync = pool.begin().await.expect("begin a sync of the issue");
     let sync_process: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *sync)
@@ -3028,7 +3030,7 @@ async fn check_alert_of_a_regression_beside_an_unmatched_report(pool: &sqlx::PgP
     };
 
     // The report from before the fix has the signature it was accepted with, but the indexer hasn't matched it yet.
-    let from_before_fix = insert_stack_report_from(pool, stack, 2, "2026.47.7").await;
+    let from_before_fix = insert_stack_report(pool, "2026.47.7", stack, 2, &[]).await;
     sqlx::query(
         "INSERT INTO report_stack_signatures (report_id, algorithm_version, fingerprint)
          SELECT $1, algorithm_version, fingerprint
@@ -3040,7 +3042,7 @@ async fn check_alert_of_a_regression_beside_an_unmatched_report(pool: &sqlx::PgP
     .execute(pool)
     .await
     .expect("give the report the signature it was accepted with");
-    let regression = insert_stack_report_from(pool, stack, 1, "2026.48.1").await;
+    let regression = insert_stack_report(pool, "2026.48.1", stack, 1, &[]).await;
     database
         .index_report_stack_traces(regression)
         .await
@@ -3085,7 +3087,7 @@ async fn insert_issue_fixed_in(
     .execute(pool)
     .await
     .expect("create a resolved issue");
-    let seed = insert_stack_report_from(pool, stack, 30, "2026.47.7").await;
+    let seed = insert_stack_report(pool, "2026.47.7", stack, 30, &[]).await;
     database
         .index_report_stack_traces(seed)
         .await
@@ -3167,7 +3169,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
     let resolved = (Some(fixed_issue), "resolved".to_owned());
 
     // The issue's first report gives it its signature.
-    let first = insert_stack_report_from(pool, stack, 30, "2026.47.7").await;
+    let first = insert_stack_report(pool, "2026.47.7", stack, 30, &[]).await;
     database
         .index_report_stack_traces(first)
         .await
@@ -3178,8 +3180,8 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .expect("link the issue's first report");
 
     // A resolved issue that doesn't say which release fixed it takes no reports.
-    let waiting_older = insert_stack_report_from(pool, stack, 20, "2026.47.7").await;
-    let waiting_newer = insert_stack_report_from(pool, stack, 20, "2026.48.2").await;
+    let waiting_older = insert_stack_report(pool, "2026.47.7", stack, 20, &[]).await;
+    let waiting_newer = insert_stack_report(pool, "2026.48.2", stack, 20, &[]).await;
     for report in [waiting_older, waiting_newer] {
         database
             .index_report_stack_traces(report)
@@ -3217,10 +3219,10 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
 
     // Reports that arrive afterwards are linked as they are indexed, unless they come from the release with the fix or a
     // later one, or from a version that isn't a listed release.
-    let older = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
-    let regression = insert_stack_report_from(pool, stack, 0, "2026.48.1").await;
-    let unlisted = insert_stack_report_from(pool, stack, 0, "2026.47.8").await;
-    let source_build = insert_stack_report_from(pool, stack, 0, "0.1.0").await;
+    let older = insert_stack_report(pool, "2026.47.7", stack, 0, &[]).await;
+    let regression = insert_stack_report(pool, "2026.48.1", stack, 0, &[]).await;
+    let unlisted = insert_stack_report(pool, "2026.47.8", stack, 0, &[]).await;
+    let source_build = insert_stack_report(pool, "0.1.0", stack, 0, &[]).await;
     for report in [older, regression, unlisted, source_build] {
         database
             .index_report_stack_traces(report)
@@ -3234,7 +3236,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
 
     // A report from before the fix that was resolved with a fix of its own before it was indexed keeps that fix, and the
     // Discord alert of a report that isn't linked. It arrived long before the others, so it has no recent duplicate.
-    let resolved_with_fix = insert_stack_report_from(pool, stack, 600, "2026.47.7").await;
+    let resolved_with_fix = insert_stack_report(pool, "2026.47.7", stack, 600, &[]).await;
     let own_fix = ReportFix {
         kind: ReportFixKind::PullRequest,
         reference: "8200".into(),
@@ -3300,7 +3302,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .add_release("2026.48.0", november(29), 999)
         .await
         .expect("list a release published after the fix");
-    let between = insert_stack_report_from(pool, stack, 0, "2026.48.0").await;
+    let between = insert_stack_report(pool, "2026.48.0", stack, 0, &[]).await;
     database
         .index_report_stack_traces(between)
         .await
@@ -3385,7 +3387,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
 
     // A report from a release with the fix but with another signature is added, as a maintainer chooses.
     let other_crash_stack = "#0 fedcba9876543210 0xb00 Web::HTML::HTMLMediaElement::other_crash() at /WebContent\n#1 fedcba9876543210 0xc00 Web::Page::other_caller() at /WebContent";
-    let other_crash = insert_stack_report_from(pool, other_crash_stack, 0, "2026.48.1").await;
+    let other_crash = insert_stack_report(pool, "2026.48.1", other_crash_stack, 0, &[]).await;
     database
         .index_report_stack_traces(other_crash)
         .await
@@ -3399,8 +3401,8 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
     // Adding several reports compares them with the issue's reports from before, so one from before the fix that is
     // linked first doesn't turn one from the release with the fix into a possible regression.
     let selected_stack = "#0 fedcba9876543210 0xd00 Web::HTML::HTMLMediaElement::selected_crash() at /WebContent\n#1 fedcba9876543210 0xe00 Web::Page::selected_caller() at /WebContent";
-    let selected_before_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.47.7").await;
-    let selected_with_fix = insert_stack_report_from(pool, selected_stack, 0, "2026.48.1").await;
+    let selected_before_fix = insert_stack_report(pool, "2026.47.7", selected_stack, 0, &[]).await;
+    let selected_with_fix = insert_stack_report(pool, "2026.48.1", selected_stack, 0, &[]).await;
     for report in [selected_before_fix, selected_with_fix] {
         database
             .index_report_stack_traces(report)
@@ -3434,7 +3436,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
 
     // Saving the release again leaves a report in triage that an open issue's reports share a signature with too, as the
     // stack indexer would.
-    let shared_with_open_issue = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
+    let shared_with_open_issue = insert_stack_report(pool, "2026.47.7", stack, 0, &[]).await;
     database
         .index_report_stack_traces(shared_with_open_issue)
         .await
@@ -3453,7 +3455,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
     .execute(pool)
     .await
     .expect("create an open issue");
-    let open_seed = insert_stack_report_from(pool, stack, 0, "2026.47.7").await;
+    let open_seed = insert_stack_report(pool, "2026.47.7", stack, 0, &[]).await;
     database
         .index_report_stack_traces(open_seed)
         .await
@@ -3487,7 +3489,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
     .execute(pool)
     .await
     .expect("create a resolved issue");
-    let rejected_seed = insert_stack_report_from(pool, rejected_stack, 10, "2026.47.7").await;
+    let rejected_seed = insert_stack_report(pool, "2026.47.7", rejected_stack, 10, &[]).await;
     database
         .index_report_stack_traces(rejected_seed)
         .await
@@ -3500,7 +3502,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .set_report_state(rejected_seed, ReportState::Rejected, 999, None)
         .await
         .expect("reject the issue's report");
-    let same_signature = insert_stack_report_from(pool, rejected_stack, 5, "2026.47.7").await;
+    let same_signature = insert_stack_report(pool, "2026.47.7", rejected_stack, 5, &[]).await;
     database
         .index_report_stack_traces(same_signature)
         .await
@@ -3573,7 +3575,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
         .execute(pool)
         .await
         .expect("create a resolved issue");
-        let seed = insert_stack_report_from(pool, shared_stack, 10, "2026.47.7").await;
+        let seed = insert_stack_report(pool, "2026.47.7", shared_stack, 10, &[]).await;
         database
             .index_report_stack_traces(seed)
             .await
@@ -3584,7 +3586,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
             .expect("link the issue's report");
         shared_issues.push(issue);
     }
-    let shared = insert_stack_report_from(pool, shared_stack, 5, "2026.47.7").await;
+    let shared = insert_stack_report(pool, "2026.47.7", shared_stack, 5, &[]).await;
     database
         .index_report_stack_traces(shared)
         .await
@@ -3605,7 +3607,7 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
     // reports than five resolved ones it predates the fix of.
     let crowded_stack = "#0 fedcba9876543210 0x900 Web::HTML::HTMLMediaElement::crowded_signature() at /WebContent\n#1 fedcba9876543210 0xa00 Web::Page::crowded_caller() at /WebContent";
     let insert_unmatched_report = |minutes_ago: i32| async move {
-        let report = insert_stack_report_from(pool, crowded_stack, minutes_ago, "2026.47.7").await;
+        let report = insert_stack_report(pool, "2026.47.7", crowded_stack, minutes_ago, &[]).await;
         sqlx::query("UPDATE reports SET auto_match_eligible = false WHERE id = $1")
             .bind(report)
             .execute(pool)
@@ -3697,36 +3699,38 @@ async fn check_fixed_in_version_matching(pool: &sqlx::PgPool, database: &AdminDa
 }
 
 async fn insert_stack_report_for_matching(pool: &sqlx::PgPool, stack: &str, minutes_ago: i32) -> ReportId {
-    insert_stack_report_from(pool, stack, minutes_ago, "matching-test").await
+    insert_stack_report(pool, "matching-test", stack, minutes_ago, &[]).await
 }
 
-async fn insert_stack_report_from(
+/// A ready crash report from `version`, with the stack trace and any other fields as text.
+async fn insert_stack_report(
     pool: &sqlx::PgPool,
+    version: &str,
     stack: &str,
     minutes_ago: i32,
-    client_version: &str,
+    fields: &[(&str, &str)],
 ) -> ReportId {
     let report_id = ReportId::new();
     // One transaction, so the announcement that a report is ready is delivered only once its stack is there to be
     // found.
-    let mut transaction = pool.begin().await.expect("begin matching test report");
+    let mut transaction = pool.begin().await.expect("begin test stack report");
     sqlx::query(
         "INSERT INTO reports (
             id, submission_id, manifest_digest, kind, client_version,
             build, storage_state, staging_id, created_at
          ) VALUES (
-            $1, $2, repeat('d', 64), 'crash', $5,
-            'release', 'ready', $3, now() - make_interval(mins => $4)
+            $1, $2, repeat('d', 64), 'crash', $3,
+            'release', 'ready', $4, now() - make_interval(mins => $5)
          )",
     )
     .bind(report_id)
     .bind(SubmissionId::new())
+    .bind(version)
     .bind(UploadId::new())
     .bind(minutes_ago)
-    .bind(client_version)
     .execute(&mut *transaction)
     .await
-    .expect("insert matching test report");
+    .expect("insert test stack report");
     sqlx::query(
         "INSERT INTO report_fields
             (report_id, key, kind, value, recognized_at_submission)
@@ -3736,9 +3740,137 @@ async fn insert_stack_report_from(
     .bind(serde_json::json!(stack))
     .execute(&mut *transaction)
     .await
-    .expect("insert matching test stack");
-    transaction.commit().await.expect("commit matching test report");
+    .expect("insert test stack");
+    for (key, value) in fields {
+        sqlx::query(
+            "INSERT INTO report_fields
+                (report_id, key, kind, value, recognized_at_submission)
+             VALUES ($1, $2, 'text', $3, true)",
+        )
+        .bind(report_id)
+        .bind(key)
+        .bind(serde_json::json!(value))
+        .execute(&mut *transaction)
+        .await
+        .expect("insert test stack report field");
+    }
+    transaction.commit().await.expect("commit test stack report");
     report_id
+}
+
+/// A signature is new in the version its earliest report that wasn't rejected came from, with its reports from every
+/// version counted, reports that describe the same system counted as one machine, and its issues listed. A report that
+/// doesn't give its processors and memory describes too little to be matched with another.
+async fn assert_signatures_are_new_in_the_version_they_first_came_from(pool: &sqlx::PgPool, database: &AdminDatabase) {
+    async fn created_at(pool: &sqlx::PgPool, report_id: ReportId) -> chrono::DateTime<Utc> {
+        sqlx::query_scalar("SELECT created_at FROM reports WHERE id = $1")
+            .bind(report_id)
+            .fetch_one(pool)
+            .await
+            .expect("read when a report was received")
+    }
+
+    let one = [("logical_cpus", "8"), ("memory", "16 GiB"), ("distribution", "ubuntu")];
+    let other = [("logical_cpus", "4"), ("memory", "8 GiB"), ("distribution", "fedora")];
+    let frame = |function: &str| {
+        format!("#0 0720361fd22e36d09658b81f4ceaf8c9 0x1f3c3 Web::{function}() at Build/release/lib/liblagom-web.dylib")
+    };
+    let new_in_two = &frame("FirstSeenInTwo");
+    let rejected = insert_stack_report(pool, "signature-version-1", new_in_two, 60, &one).await;
+    let first = insert_stack_report(pool, "signature-version-2", new_in_two, 50, &one).await;
+    let linked = insert_stack_report(pool, "signature-version-2", new_in_two, 40, &one).await;
+    let newest = insert_stack_report(pool, "signature-version-3", new_in_two, 30, &other).await;
+    let undescribed = [("distribution", "ubuntu")];
+    insert_stack_report(pool, "signature-version-3", new_in_two, 33, &undescribed).await;
+    insert_stack_report(pool, "signature-version-3", new_in_two, 32, &undescribed).await;
+    let new_in_one = &frame("FirstSeenInOne");
+    insert_stack_report(pool, "signature-version-1", new_in_one, 55, &one).await;
+    insert_stack_report(pool, "signature-version-2", new_in_one, 45, &one).await;
+    insert_stack_report(pool, "signature-version-3", &frame("OnlyInThree"), 35, &one).await;
+    // Two machines whose fields, joined with the characters a value may also hold, would read the same.
+    let delimited = &frame("DelimitedValues");
+    let held_in_a_value = [
+        ("logical_cpus", "8"),
+        ("memory", "16 GiB"),
+        ("desktop", "KDE;distribution=ubuntu"),
+    ];
+    let held_apart = [
+        ("logical_cpus", "8"),
+        ("memory", "16 GiB"),
+        ("desktop", "KDE"),
+        ("distribution", "ubuntu"),
+    ];
+    insert_stack_report(pool, "signature-version-4", delimited, 25, &held_in_a_value).await;
+    insert_stack_report(pool, "signature-version-4", delimited, 24, &held_apart).await;
+    database
+        .set_report_state(rejected, ReportState::Rejected, 999, None)
+        .await
+        .expect("reject the earliest report");
+    let issue_id = IssueId::new();
+    sqlx::query(
+        "INSERT INTO issues (id, title, description, github_number, github_url, github_repository)
+         VALUES ($1, 'New in a version', 'Linked to one report.', 30001,
+            'https://github.com/example/example/issues/30001', 'example/example')",
+    )
+    .bind(issue_id)
+    .execute(pool)
+    .await
+    .expect("insert an issue for the new signatures");
+    database
+        .assign_report_to_issue(linked, issue_id, 999)
+        .await
+        .expect("link a report with the new signature");
+    database
+        .drain_pending_stack_traces(std::time::Duration::ZERO)
+        .await
+        .expect("sign the reports");
+
+    let new = database
+        .new_signatures("signature-version-2")
+        .await
+        .expect("list the signatures new in version 2");
+    assert_eq!(
+        new.len(),
+        1,
+        "only the signature whose earliest accepted report came from version 2"
+    );
+    let signature = &new[0];
+    assert!(signature.title.contains("FirstSeenInTwo"));
+    assert_eq!(signature.example_report_id, newest);
+    assert_eq!(signature.reports, 5);
+    assert_eq!(
+        signature.approximate_machines, 4,
+        "one machine sent two, and each report without its processors and memory counts as its own"
+    );
+    assert_eq!(
+        signature.reports_per_version,
+        [
+            ("signature-version-2".to_owned(), 2),
+            ("signature-version-3".to_owned(), 3)
+        ]
+        .into()
+    );
+    assert_eq!(signature.first_seen, created_at(pool, first).await);
+    assert_eq!(signature.last_seen, created_at(pool, newest).await);
+    assert_eq!(signature.issue_ids, vec![issue_id]);
+
+    let new = database
+        .new_signatures("signature-version-1")
+        .await
+        .expect("list the signatures new in version 1");
+    assert_eq!(
+        new.len(),
+        1,
+        "the rejected report doesn't make its signature new in version 1"
+    );
+    assert!(new[0].title.contains("FirstSeenInOne"));
+
+    let new = database
+        .new_signatures("signature-version-4")
+        .await
+        .expect("list the signatures new in version 4");
+    assert_eq!(new.len(), 1);
+    assert_eq!((new[0].reports, new[0].approximate_machines), (2, 2));
 }
 
 fn github_issue(number: i64, title: &str) -> GithubIssue {

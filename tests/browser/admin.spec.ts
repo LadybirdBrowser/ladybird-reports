@@ -1474,6 +1474,43 @@ test.describe("authenticated management UI", () => {
       await expect(groups(page)).toHaveCount(2);
       await expect(toggle(page, 0)).toContainText("25 reports");
     });
+
+    test("lists the signatures first seen in a version as JSON", async ({ page, playwright }) => {
+      const newIn = (version: string) => `/api/signatures/new?version=${encodeURIComponent(version)}`;
+
+      const response = await page.request.get(newIn("Pagination fixture"));
+      expect(response.status()).toBe(200);
+      const body = await response.json();
+      expect(body.version).toBe("Pagination fixture");
+      expect(body.signatures).toHaveLength(2);
+      for (const signature of body.signatures) {
+        expect(signature.signature).toMatch(/^[0-9a-f]{64}$/);
+        expect(signature.reports_per_version["Pagination fixture"]).toBe(26);
+        expect(signature.reports).toBeGreaterThan(26);
+        expect(signature.first_seen < signature.last_seen).toBe(true);
+      }
+      expect(body.signatures.map((signature: { title: string }) => signature.title.split(":")[0]).sort()).toEqual([
+        "Crash",
+        "Web compatibility",
+      ]);
+
+      // Later versions sent reports with these signatures too, but they weren't new there.
+      const later = await page.request.get(newIn("Ladybird Nightly 2026-09-15"));
+      expect((await later.json()).signatures).toEqual([]);
+
+      const missing = await page.request.get("/api/signatures/new");
+      expect(missing.status()).toBe(400);
+      expect((await missing.json()).error).toBeTruthy();
+
+      const anonymous = await playwright.request.newContext({
+        baseURL: test.info().project.use.baseURL,
+        storageState: { cookies: [], origins: [] },
+      });
+      const signedOut = await anonymous.get(newIn("Pagination fixture"), { maxRedirects: 0 });
+      expect(signedOut.status()).toBe(303);
+      expect(signedOut.headers().location).toMatch(/^\/login\?/);
+      await anonymous.dispose();
+    });
   });
 
   test("tells confirmed reports from resolved ones", async ({ page }) => {

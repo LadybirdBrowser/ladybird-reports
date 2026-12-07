@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use sqlx::postgres::PgListener;
+use serde_json::Value;
+use sqlx::{Row, postgres::PgListener};
 
 use crate::{
     domain::{
@@ -12,10 +13,28 @@ use crate::{
     infrastructure::database::AdminDatabase,
 };
 
-use super::{PotentialIssueMatch, ReportSummary, insert_audit_event, lock_issue_operations};
+use super::{NewSignature, PotentialIssueMatch, ReportSummary, insert_audit_event, lock_issue_operations};
 
 /// Stack traces indexed per batch.
 const STACK_INDEX_BATCH_SIZE: usize = 50;
+
+/// The fields that tell one machine from another when counting them. The kernel is left out, since an update changes it
+/// on the same machine.
+const MACHINE_FIELDS: &[&str] = &[
+    "platform",
+    "architecture",
+    "distribution",
+    "os_version",
+    "logical_cpus",
+    "memory",
+    "install_method",
+    "desktop",
+    "gpu_device",
+];
+
+/// A report describes its system when it has one of these, which reports have had since 2026.48.2. Without them, the
+/// platform and architecture alone would make most older reports one machine.
+const SYSTEM_DESCRIPTION_FIELDS: &[&str] = &["logical_cpus", "memory"];
 
 /// Notified when stack traces may need indexing: a report became ready (the payload is its id) or a field definition
 /// changed (an empty payload).
@@ -104,6 +123,112 @@ impl AdminDatabase {
         .await?;
         self.populate_report_titles(&mut reports).await?;
         Ok(reports)
+    }
+
+    /// The stack signatures whose earliest report came from `version`, the most reported first.
+    pub async fn new_signatures(&self, version: &str) -> Result<Vec<NewSignature>> {
+        let rows = sqlx::query(
+            "WITH signed AS (
+                SELECT
+                    signatures.fingerprint,
+                    reports.id,
+                    reports.kind,
+                    reports.client_version,
+                    reports.created_at,
+                    reports.issue_id
+                FROM report_stack_signatures AS signatures
+                JOIN reports ON reports.id = signatures.report_id
+                WHERE signatures.algorithm_version = $2
+                    AND signatures.fingerprint IS NOT NULL
+                    AND reports.storage_state = 'ready'
+                    AND reports.state <> 'rejected'
+            ),
+            new AS (
+                SELECT fingerprint
+                FROM (
+                    SELECT DISTINCT ON (fingerprint) fingerprint, client_version
+                    FROM signed
+                    ORDER BY fingerprint, created_at, id
+                ) AS earliest
+                WHERE client_version = $1
+            ),
+            newest AS (
+                SELECT DISTINCT ON (fingerprint) fingerprint, id, kind, client_version
+                FROM signed
+                JOIN new USING (fingerprint)
+                ORDER BY fingerprint, created_at DESC, id DESC
+            ),
+            per_version AS (
+                SELECT fingerprint, jsonb_object_agg(client_version, count) AS reports_per_version
+                FROM (
+                    SELECT fingerprint, client_version, count(*) AS count
+                    FROM signed
+                    JOIN new USING (fingerprint)
+                    GROUP BY fingerprint, client_version
+                ) AS counts
+                GROUP BY fingerprint
+            )
+            SELECT
+                signed.fingerprint,
+                newest.id AS example_id,
+                newest.kind AS example_kind,
+                newest.client_version AS example_version,
+                count(*) AS reports,
+                count(DISTINCT COALESCE(machine.description, jsonb_build_object('report', signed.id)))
+                    AS approximate_machines,
+                per_version.reports_per_version,
+                min(signed.created_at) AS first_seen,
+                max(signed.created_at) AS last_seen,
+                COALESCE(array_agg(DISTINCT signed.issue_id) FILTER (WHERE signed.issue_id IS NOT NULL), '{}')
+                    AS issue_ids
+             FROM signed
+             JOIN newest USING (fingerprint)
+             JOIN per_version USING (fingerprint)
+             LEFT JOIN LATERAL (
+                SELECT jsonb_object_agg(fields.key, fields.value #>> '{}') AS description
+                FROM report_fields AS fields
+                WHERE fields.report_id = signed.id AND fields.key = ANY($3)
+                HAVING bool_or(fields.key = ANY($4))
+             ) AS machine ON true
+             GROUP BY signed.fingerprint, newest.id, newest.kind, newest.client_version, per_version.reports_per_version
+             ORDER BY reports DESC, signed.fingerprint",
+        )
+        .bind(version)
+        .bind(STACK_SIGNATURE_VERSION)
+        .bind(MACHINE_FIELDS)
+        .bind(SYSTEM_DESCRIPTION_FIELDS)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let example_ids = rows.iter().map(|row| row.get("example_id")).collect::<Vec<ReportId>>();
+        let mut title_fields = self.report_title_fields(&example_ids).await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let example_report_id = row.get("example_id");
+                let kind: ReportKind = row.get("example_kind");
+                let version: String = row.get("example_version");
+                let title = title_fields
+                    .remove(&example_report_id)
+                    .unwrap_or_default()
+                    .title(kind, &version);
+                let reports_per_version: Value = row.get("reports_per_version");
+                let issue_ids: Vec<uuid::Uuid> = row.get("issue_ids");
+
+                NewSignature {
+                    fingerprint: row.get("fingerprint"),
+                    example_report_id,
+                    title,
+                    reports: row.get("reports"),
+                    approximate_machines: row.get("approximate_machines"),
+                    reports_per_version: serde_json::from_value(reports_per_version).unwrap_or_default(),
+                    first_seen: row.get("first_seen"),
+                    last_seen: row.get("last_seen"),
+                    issue_ids: issue_ids.into_iter().map(IssueId).collect(),
+                }
+            })
+            .collect())
     }
 
     /// Starts listening for indexing work. Subscribe before the first scan: work that appears while that scan runs then
