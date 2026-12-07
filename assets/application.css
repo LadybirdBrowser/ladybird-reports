@@ -448,6 +448,12 @@ nav[aria-label="Main navigation"] a[aria-current="page"]::after {
     overflow-wrap: anywhere;
 }
 
+.redirected-from {
+    margin: 0.45rem 0 0;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+}
+
 .report-title-rejected {
     text-decoration: line-through;
 }

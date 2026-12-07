@@ -704,6 +704,43 @@ test.describe("authenticated management UI", () => {
     await expect(entries.locator(".event-details").first()).toHaveCSS("white-space", "nowrap");
   });
 
+  test("opens what a report address with a repeat's or an issue's ID names, or says it names nothing", async ({ page }) => {
+    // The fixture's repeats of the newest pagination report.
+    const repeat = "01a0a536-0000-7000-8000-000000000002";
+    const response = await page.goto(`/reports/${repeat}`);
+    expect(response?.status()).toBe(200);
+    const opened = new URL(page.url());
+    expect(opened.pathname).toMatch(/^\/reports\/[0-9a-f-]+$/);
+    expect(opened.pathname).not.toBe(`/reports/${repeat}`);
+    expect(opened.searchParams.get("repeat")).toBe(repeat);
+    const redirected = page.locator(".page-header .redirected-from");
+    await expect(redirected).toHaveText(/^\s*Redirected from a repeat of this report received on \d{2} \w{3} \d{4}, \d{2}:\d{2} UTC\.\s*$/);
+    const activity = redirected.getByRole("link", { name: "a repeat of this report" });
+    await expect(activity).toHaveAttribute("href", "#history-title");
+    await expect(page.locator("#history-title")).toHaveText("Activity");
+    await expect(page.getByText("Pagination fixture").first()).toBeVisible();
+
+    // Only a repeat of the report it opens is named.
+    await page.goto(`${opened.pathname}?repeat=${reportId}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(".redirected-from")).toHaveCount(0);
+
+    await page.goto("/issues");
+    await page.getByRole("link", { name: "Intermittent navigation timeout" }).click();
+    const issuePath = new URL(page.url()).pathname;
+    expect(issuePath).toMatch(/^\/issues\/[0-9a-f-]+$/);
+    const issueId = issuePath.split("/").at(-1);
+    await page.goto(`/reports/${issueId}`);
+    expect(new URL(page.url()).pathname).toBe(issuePath);
+    await expect(page.getByRole("heading", { name: "Intermittent navigation timeout" })).toBeVisible();
+
+    const missing = "01a0a536-0000-7000-8000-0000000000ff";
+    const notFound = await page.goto(`/reports/${missing}`);
+    expect(notFound?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "No report has this ID" })).toBeVisible();
+    await expect(page.locator("main")).toContainText(missing);
+  });
+
   test("keeps legacy build details on a complete final overview row", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");

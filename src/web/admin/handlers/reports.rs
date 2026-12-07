@@ -2,6 +2,7 @@ use askama::Template;
 use axum::{
     Extension, Form, Json,
     extract::{Path, Query, State},
+    http::StatusCode,
     response::{IntoResponse, Redirect, Response},
 };
 use chrono::{DateTime, NaiveDate, Utc};
@@ -199,6 +200,21 @@ pub struct ReportTemplate {
     events: Vec<HistoryEvent>,
     url_dialog_field: CopyTarget,
     share_dialog_field: CopyTarget,
+    /// When the repeat whose ID the page was opened for was received.
+    repeat_received_at: Option<Timestamp>,
+}
+
+#[derive(Deserialize)]
+pub struct ReportPageQuery {
+    repeat: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "reports/missing.html")]
+pub struct MissingReportTemplate {
+    navigation: Option<Navigation>,
+    asset_version: &'static str,
+    id: ReportId,
 }
 
 /// What the copy button in the untrusted URL dialog says it copies.
@@ -490,16 +506,44 @@ fn report_metadata(platform: Option<&str>, architecture: Option<&str>, version: 
         .join(" · ")
 }
 
+/// The page for an ID that names no report. A repeat's ID opens the report it repeats instead, as its source was told
+/// that ID for it, and an issue's ID, which is easily mistaken for a report's, opens the issue.
+async fn missing_report(state: &AdminState, session: &Session, report_id: ReportId) -> Result<Response> {
+    if let Some(original) = state.database.report_with_repeat(report_id).await? {
+        return Ok(Redirect::to(&format!("/reports/{original}?repeat={report_id}")).into_response());
+    }
+
+    let issue_id = IssueId(report_id.0);
+    if state.database.find_issue(issue_id).await?.is_some() {
+        return Ok(Redirect::to(&format!("/issues/{issue_id}")).into_response());
+    }
+
+    let page = MissingReportTemplate {
+        navigation: Some(Navigation::for_session(state, session)),
+        asset_version: super::assets::asset_version(),
+        id: report_id,
+    };
+
+    Ok((StatusCode::NOT_FOUND, TemplateResponse(page)).into_response())
+}
+
 pub async fn show(
     State(state): State<AdminState>,
     Extension(session): Extension<Session>,
     Path(report_id): Path<ReportId>,
-) -> Result<TemplateResponse<ReportTemplate>> {
-    let details = state
-        .database
-        .report_details(report_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Report not found"))?;
+    Query(query): Query<ReportPageQuery>,
+) -> Result<Response> {
+    let Some(details) = state.database.report_details(report_id).await? else {
+        return missing_report(&state, &session, report_id).await;
+    };
+    let repeat_received_at = match query.repeat.and_then(|repeat| repeat.parse::<ReportId>().ok()) {
+        Some(repeat) => state
+            .database
+            .repeat_received_at(report_id, repeat)
+            .await?
+            .map(Timestamp),
+        None => None,
+    };
     let potential_issues = if details.report.issue_id.is_none() {
         let version = details.report.client_version.as_str();
         let released_at = state.database.release_published_at(version).await?;
@@ -723,7 +767,9 @@ pub async fn show(
         events,
         url_dialog_field: CopyTarget { label: "URL" },
         share_dialog_field: CopyTarget { label: "share link" },
-    }))
+        repeat_received_at,
+    })
+    .into_response())
 }
 
 fn group_fields(fields: Vec<FieldView>) -> Vec<FieldGroup> {

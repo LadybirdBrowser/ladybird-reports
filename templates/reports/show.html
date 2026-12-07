@@ -10,6 +10,11 @@
         <div>
             <p class="eyebrow">Submitted diagnostic</p>
             <h1 class="report-title-{{ report.state }}">{{ report.title }}</h1>
+            {% if let Some(received_at) = repeat_received_at %}
+                <p class="redirected-from">
+                    Redirected from <a href="#history-title">a repeat of this report</a> received on {{ received_at }}.
+                </p>
+            {% endif %}
         </div>
 
         {% if report.state == ReportState::Rejected %}
