@@ -46,6 +46,7 @@ The initial client uses these conventional diagnostic fields:
 | `signal` | `text` | Terminating signal name or equivalent exception name, such as `SIGSEGV`. |
 | `signal_number` | `number` | Numeric termination signal, such as `11`. Omitted when unavailable. |
 | `process` | `text` | Optional executable or process name. |
+| `browser_name` | `text` | Name of the browser that sent the report, such as `Ladybird` or the name of a fork. |
 | `platform` | `text` | Operating system or platform name. |
 | `architecture` | `text` | Process architecture such as `arm64` or `x86_64`. |
 | `git_commit` | `commit_id` | Git commit used for the build. |
