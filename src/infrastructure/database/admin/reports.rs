@@ -21,7 +21,7 @@ use super::{
 };
 
 #[derive(Default)]
-struct TitleFields {
+pub(super) struct TitleFields {
     failure_reason: Option<String>,
     stack_trace: Option<String>,
     process: Option<String>,
@@ -32,7 +32,7 @@ struct TitleFields {
 }
 
 impl TitleFields {
-    fn title(&self, kind: ReportKind, client_version: &str) -> String {
+    pub(super) fn title(&self, kind: ReportKind, client_version: &str) -> String {
         generate_report_title(ReportTitleInput {
             style: TitleStyle::Report,
             kind,
@@ -299,7 +299,7 @@ impl AdminDatabase {
             .collect())
     }
 
-    async fn report_title_fields(&self, ids: &[ReportId]) -> Result<HashMap<ReportId, TitleFields>> {
+    pub(super) async fn report_title_fields(&self, ids: &[ReportId]) -> Result<HashMap<ReportId, TitleFields>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }

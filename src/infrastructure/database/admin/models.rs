@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde_json::Value;
 
@@ -228,6 +230,23 @@ pub struct PotentialIssueMatch {
     pub fixed_in_version: Option<String>,
     /// When the release named by `fixed_in_version` was published.
     pub fixed_at: Option<DateTime<Utc>>,
+}
+
+/// A stack signature whose earliest report came from a given version, with the reports it has from every version.
+/// Rejected reports aren't counted.
+#[derive(Clone, Debug)]
+pub struct NewSignature {
+    pub fingerprint: String,
+    /// The newest report with the signature, and its title.
+    pub example_report_id: ReportId,
+    pub title: String,
+    pub reports: i64,
+    /// Reports that describe the same system count once, and each one that doesn't describe its system counts alone.
+    pub approximate_machines: i64,
+    pub reports_per_version: BTreeMap<String, i64>,
+    pub first_seen: DateTime<Utc>,
+    pub last_seen: DateTime<Utc>,
+    pub issue_ids: Vec<IssueId>,
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]

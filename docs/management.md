@@ -142,6 +142,15 @@ missed.
 gives each stack trace field's signature and its frames, each with a symbol, module, build ID and address; its
 `attachments` with their addresses; and its activity as `events`. Like the pages, it needs a signed-in session.
 
+## Signatures new in a version
+
+`GET /api/signatures/new?version=<version>` returns, as JSON, the stack signatures first seen in a version: those whose
+earliest report that wasn't rejected came from it, the most reported first. Each has its `signature`, the `title` and
+`example_report_id` of its newest report, its number of `reports`, `reports_per_version`, `first_seen` and `last_seen`,
+the `issue_ids` its reports are linked to, and `approximate_machines`. Reports with the same system fields, such as
+processors, memory, GPU and distribution, count as one machine, and a report without its processors and memory counts
+as one of its own. Like the pages, it needs a signed-in session.
+
 ## Runtime settings
 
 A maintainer can share a report with an agent through **Share YAML** on the report page. One click creates a link,

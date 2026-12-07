@@ -5,3 +5,4 @@ pub mod issues;
 pub mod reports;
 pub mod settings;
 pub mod shares;
+pub mod signatures;

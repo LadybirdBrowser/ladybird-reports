@@ -45,6 +45,7 @@ pub fn router(state: AdminState) -> Router {
         )
         .route("/api/issue-options", get(handlers::github::issue_options))
         .route("/api/fix-options", get(handlers::github::fix_options))
+        .route("/api/signatures/new", get(handlers::signatures::new_in_version))
         .route("/reports/{id}/block-ip", post(handlers::reports::block_ip))
         .route("/reports/{id}/unblock-ip", post(handlers::reports::unblock_ip))
         .route("/reports/bulk", post(handlers::reports::bulk_action))
