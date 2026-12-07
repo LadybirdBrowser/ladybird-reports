@@ -1947,6 +1947,7 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
     assert_bulk_report_actions(&admin_pool, &admin_database).await;
     assert_rejection_reasons_are_recorded(&admin_pool, &admin_database).await;
     assert_reports_resolve_with_a_fix(&admin_pool, &admin_database).await;
+    assert_repeats_lead_to_the_report_they_repeat(&admin_pool, &admin_database).await;
 
     // The indexer is event-driven. Reports that became ready before it started are found by its startup check, spanning
     // more than one batch; a report that becomes ready afterwards is found because the database announces it, as the
@@ -2420,6 +2421,53 @@ async fn assert_reports_resolve_with_a_fix(pool: &sqlx::PgPool, database: &Admin
         .await
         .expect("link a report a fix resolved");
     assert_eq!(state_and_fix(pool, first).await, ("confirmed".into(), None));
+}
+
+/// A repeat's ID leads to the report it repeats, whose page finds the repeat. Another report's page doesn't.
+async fn assert_repeats_lead_to_the_report_they_repeat(pool: &sqlx::PgPool, database: &AdminDatabase) {
+    let report_id = insert_stack_report_for_matching(pool, "#0 in Repeated::crash() at liblagom.so", 0).await;
+    let other_report = insert_stack_report_for_matching(pool, "#0 in Unrepeated::crash() at liblagom.so", 0).await;
+    let repeat_id = ReportId::new();
+    let received_at: chrono::DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO report_repeats (id, report_id, submission_id, manifest_digest, received_at)
+         SELECT $1, id, $2, manifest_digest, created_at + interval '1 minute' FROM reports WHERE id = $3
+         RETURNING received_at",
+    )
+    .bind(repeat_id)
+    .bind(SubmissionId::new())
+    .bind(report_id)
+    .fetch_one(pool)
+    .await
+    .expect("record the repeat");
+
+    assert_eq!(
+        database
+            .report_with_repeat(repeat_id)
+            .await
+            .expect("find the repeated report"),
+        Some(report_id)
+    );
+    assert_eq!(
+        database
+            .report_with_repeat(ReportId::new())
+            .await
+            .expect("find nothing"),
+        None
+    );
+    assert_eq!(
+        database
+            .repeat_received_at(report_id, repeat_id)
+            .await
+            .expect("look up the repeat"),
+        Some(received_at)
+    );
+    assert_eq!(
+        database
+            .repeat_received_at(other_report, repeat_id)
+            .await
+            .expect("look up the repeat on another report"),
+        None
+    );
 }
 
 /// A source that sends the same report again has it counted on the report it sent first, instead of getting another

@@ -101,6 +101,30 @@ impl AdminDatabase {
         transaction.commit().await?;
         Ok(folded)
     }
+
+    /// The report that a repeat was folded into, found by the ID its submission was given.
+    pub async fn report_with_repeat(&self, repeat_id: ReportId) -> Result<Option<ReportId>> {
+        sqlx::query_scalar(
+            "SELECT reports.id
+             FROM report_repeats
+             JOIN reports ON reports.id = report_repeats.report_id
+             WHERE report_repeats.id = $1 AND reports.storage_state = 'ready'",
+        )
+        .bind(repeat_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(Into::into)
+    }
+
+    /// When the source of a report sent it again as `repeat_id`, if it did.
+    pub async fn repeat_received_at(&self, report_id: ReportId, repeat_id: ReportId) -> Result<Option<DateTime<Utc>>> {
+        sqlx::query_scalar("SELECT received_at FROM report_repeats WHERE id = $1 AND report_id = $2")
+            .bind(repeat_id)
+            .bind(report_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(Into::into)
+    }
 }
 
 async fn lock_repeat_checks(connection: &mut PgConnection) -> Result<()> {

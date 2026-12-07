@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}No report{% endblock %}
+{% block nav_reports %}aria-current="page"{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <div>
+            <p class="eyebrow">Submitted diagnostic</p>
+            <h1>No report has this ID</h1>
+        </div>
+    </header>
+
+    <div class="notice-content">
+        No report is shown under <code>{{ id }}</code>. Check the ID, or search for the report in the
+        <a href="/">report list</a>.
+    </div>
+{% endblock %}
