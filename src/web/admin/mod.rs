@@ -37,6 +37,7 @@ pub fn router(state: AdminState) -> Router {
         .route("/reports/{id}", get(handlers::reports::show))
         .route("/api/report-options", get(handlers::reports::search_options))
         .route("/api/report-list", get(handlers::reports::list))
+        .route("/api/reports", get(handlers::reports::json_list))
         .route(
             "/api/report-search-completions",
             get(handlers::reports::search_completions),
