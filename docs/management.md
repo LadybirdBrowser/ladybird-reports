@@ -14,7 +14,7 @@ state:triage state:confirmed signal:sigabrt
 ```
 
 Built-in qualifiers are `state`, `kind`, `version`, `client_version`, `build`, `id` and `report`. State values are
-`triage`, `confirmed`, `resolved` and `rejected`, or `all`. Repeating a qualifier matches any of its values, so
+`triage`, `confirmed`, `resolved` and `rejected`. Repeating a qualifier matches any of its values, so
 `state:triage state:confirmed` includes both states. Different qualifiers are combined, so adding `platform:linux`
 restricts both states to Linux reports. The default is `state:triage state:confirmed`. Any other qualifier is treated as
 a submitted field key. Values containing spaces can be quoted.
