@@ -35,6 +35,7 @@ pub fn router(state: AdminState) -> Router {
     let authenticated = Router::new()
         .route("/", get(handlers::reports::index))
         .route("/reports/{id}", get(handlers::reports::show))
+        .route("/api/reports/{id}", get(handlers::reports::json_show))
         .route("/api/report-options", get(handlers::reports::search_options))
         .route("/api/report-list", get(handlers::reports::list))
         .route("/api/reports", get(handlers::reports::json_list))

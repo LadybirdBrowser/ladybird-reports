@@ -4,7 +4,9 @@ use chrono::SecondsFormat;
 use serde_json::Value;
 
 use crate::{
-    domain::{DiscordConfiguration, ReportKind, concise_function_name, is_commit_id, parse_stack_trace},
+    domain::{
+        DiscordConfiguration, ReportKind, concise_function_name, field_value_text, is_commit_id, parse_stack_trace,
+    },
     infrastructure::{
         database::{AdminDatabase, PendingDiscordNotification},
         discord::{
@@ -212,7 +214,7 @@ fn report_message(
         if let Some(value) = fields.get(key) {
             embed_fields.push(DiscordEmbedField {
                 name: label.into(),
-                value: truncate_text(&field_text(value), 256),
+                value: truncate_text(&field_value_text(value), 256),
                 inline: true,
             });
         }
@@ -258,14 +260,10 @@ fn commit_field(fields: &serde_json::Map<String, Value>, github_repository: &str
     })
 }
 
-fn field_text(value: &Value) -> String {
-    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
-}
-
 /// The signal that ended the process, by name and number as in `SIGSEGV (11)`. A report may carry only one of the two.
 fn signal_field(fields: &serde_json::Map<String, Value>) -> Option<DiscordEmbedField> {
     let text = |key: &str, maximum_characters: usize| {
-        let text = field_text(fields.get(key)?);
+        let text = field_value_text(fields.get(key)?);
         let text = text.trim();
         (!text.is_empty()).then(|| truncate_text(text, maximum_characters))
     };
