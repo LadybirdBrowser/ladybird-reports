@@ -652,6 +652,95 @@ test.describe("authenticated management UI", () => {
     expect(second.left).toBeLessThanOrEqual(first.right);
   });
 
+  test("shows a report as JSON, with its stacks, attachments and activity", async ({ page, playwright }) => {
+    const response = await page.request.get(`/api/reports/${reportId}`);
+    expect(response.status()).toBe(200);
+    const report = await response.json();
+    expect(report).toMatchObject({
+      id: reportId,
+      kind: "web_compat",
+      state: "triage",
+      version: "0.1.0-browser-test",
+      build: "debug",
+      times_received: 1,
+      fix: null,
+      issue: null,
+    });
+    expect(report.fields.stack).toBe(readFileSync("tests/fixtures/webcontent-stack.txt", "utf8").trim());
+    expect(report.fields.platform_features[0].id).toBe("gpu_painting");
+
+    const frames = report.stacks.stack.frames;
+    expect(frames).toHaveLength(6);
+    expect(frames[0]).toMatchObject({
+      number: 0,
+      module: "WebContent",
+      build_id: "e420d91cf45b3abd8e6882b97d964c78",
+      address: "0x100040633",
+    });
+    expect(frames[0].symbol).toContain("WebContent::ConnectionFromClient::debug_request");
+    // The last frame is "#5 unavailable", which has nothing but its number.
+    expect(frames[5]).toEqual({ number: 5, symbol: null, module: null, build_id: null, address: null });
+
+    const names = report.attachments.map((attachment: { name: string }) => attachment.name);
+    expect(names.sort()).toEqual(["crash-diagnostics.txt", "screenshot.png"]);
+    const diagnostics = report.attachments.find(
+      (attachment: { name: string }) => attachment.name === "crash-diagnostics.txt",
+    );
+    expect((await page.request.get(diagnostics.url)).status()).toBe(200);
+    expect(report.events.map((event: { action: string }) => event.action)).toContain("report.submitted");
+
+    // A report on an issue names it, and one that shares its stack signature suggests it.
+    await page.goto("/issues");
+    await page.getByRole("link", { name: "Intermittent navigation timeout" }).click();
+    const reportLink = "a[href^='/reports/']";
+    const assignedUrl = await page.getByRole("region", { name: "Assigned reports" })
+      .locator(reportLink).first().getAttribute("href");
+    const assigned = await (await page.request.get(`/api${assignedUrl}`)).json();
+    expect(assigned.issue).toMatchObject({
+      title: "Intermittent navigation timeout",
+      github_number: 4812,
+      github_url: "https://github.com/LadybirdBrowser/ladybird/issues/4812",
+    });
+    expect(assigned.suggested_issues).toEqual([]);
+
+    const candidateUrl = await page.getByRole("region", { name: "Potential matches" })
+      .locator(reportLink).first().getAttribute("href");
+    const candidate = await (await page.request.get(`/api${candidateUrl}`)).json();
+    expect(candidate.issue).toBeNull();
+    expect(candidate.suggested_issues.map((issue: { title: string }) => issue.title))
+      .toContain("Intermittent navigation timeout");
+
+    // Its signature is the one its page shows.
+    await page.goto(candidateUrl!);
+    const stacks = Object.values(candidate.stacks) as { signature: string }[];
+    expect(stacks).toHaveLength(1);
+    expect(stacks[0].signature)
+      .toBe(await page.locator(".stack-signature code").getAttribute("title"));
+
+    const missing = await page.request.get("/api/reports/01a0a536-0000-7000-8000-000000000000");
+    expect(missing.status()).toBe(404);
+    expect(await missing.json()).toEqual({ error: "Report not found" });
+
+    // A repeat's ID answers with the report it repeats, as its page does. An issue's ID names no report here.
+    const repeat = "01a0a536-0000-7000-8000-000000000002";
+    const redirected = await page.request.get(`/api/reports/${repeat}`, { maxRedirects: 0 });
+    expect(redirected.status()).toBe(303);
+    const original = redirected.headers()["location"];
+    expect(original).toMatch(/^\/api\/reports\/[0-9a-f-]+$/);
+    expect(original).not.toBe(`/api/reports/${repeat}`);
+    expect((await (await page.request.get(original)).json()).times_received).toBe(3);
+    await page.goto("/issues");
+    const issuePath = await page.getByRole("link", { name: "Intermittent navigation timeout" }).getAttribute("href");
+    const issueAsReport = await page.request.get(`/api${issuePath!.replace("/issues/", "/reports/")}`);
+    expect(issueAsReport.status()).toBe(404);
+
+    // A context made here takes the session of this group unless it is given none.
+    const anonymous = await playwright.request.newContext({ storageState: { cookies: [], origins: [] } });
+    const refused = await anonymous.get(`${adminUrl}/api/reports/${reportId}`, { maxRedirects: 0 });
+    expect(refused.status()).toBe(303);
+    expect(refused.headers()["location"]).toMatch(/^\/login/);
+  });
+
   test("keeps report rows readable on desktop and mobile", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");

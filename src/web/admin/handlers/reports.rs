@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use askama::Template;
 use axum::{
     Extension, Form, Json,
@@ -13,14 +15,15 @@ use crate::{
     application::{IssueProposal, propose_issue, title_for_report},
     domain::{
         AttachmentId, FieldKind, GithubLinkState, IssueId, IssueState, ParsedStackTrace, PlatformFeatureRow, ReportFix,
-        ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState, ReportStateAction, filter_expression,
-        is_commit_id, parse_stack_trace, platform_feature_rows, release_has_fix, stack_fingerprint,
+        ReportFixKind, ReportId, ReportKind, ReportSearch, ReportState, ReportStateAction, StackTraceRow,
+        field_value_text, filter_expression, is_commit_id, parse_stack_trace, platform_feature_rows, release_has_fix,
+        stack_fingerprint,
     },
     error::{AppError, Result},
     infrastructure::{
         database::{
-            IssueRecord, PotentialIssueMatch, REPORT_PAGE_SIZE, ReportQuery, ReportSummary, SEARCH_VALUE_LIMIT,
-            StoredAttachment,
+            IssueRecord, PotentialIssueMatch, REPORT_PAGE_SIZE, ReportDetails, ReportQuery, ReportSummary,
+            SEARCH_VALUE_LIMIT, StoredAttachment,
         },
         github::is_commit_hash_prefix,
     },
@@ -315,6 +318,87 @@ pub struct AttachmentView {
     size: String,
 }
 
+#[derive(Serialize)]
+pub struct ReportResponse {
+    id: ReportId,
+    kind: &'static str,
+    title: String,
+    state: &'static str,
+    version: String,
+    build: String,
+    received_at: DateTime<Utc>,
+    times_received: i64,
+    /// The fix that resolved the report, when one did with no issue.
+    fix: Option<FixResponse>,
+    issue: Option<IssueResponse>,
+    /// The issues whose reports share the report's stack signature, while it is linked to none.
+    suggested_issues: Vec<SuggestedIssueResponse>,
+    fields: Map<String, Value>,
+    /// The stack trace fields by key, parsed into frames.
+    stacks: BTreeMap<String, StackResponse>,
+    attachments: Vec<AttachmentResponse>,
+    events: Vec<EventResponse>,
+}
+
+#[derive(Serialize)]
+pub struct FixResponse {
+    kind: &'static str,
+    reference: String,
+    title: String,
+    url: String,
+}
+
+#[derive(Serialize)]
+pub struct IssueResponse {
+    id: IssueId,
+    title: String,
+    state: &'static str,
+    github_number: i64,
+    github_url: String,
+    github_state: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct SuggestedIssueResponse {
+    id: IssueId,
+    title: String,
+    github_state: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct StackResponse {
+    signature: Option<String>,
+    frames: Vec<StackFrameResponse>,
+    /// Whether the stack had more lines than are parsed. Its field holds all of them.
+    truncated: bool,
+}
+
+#[derive(Serialize)]
+pub struct StackFrameResponse {
+    number: u32,
+    symbol: Option<String>,
+    module: Option<String>,
+    build_id: Option<String>,
+    address: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct AttachmentResponse {
+    id: AttachmentId,
+    name: String,
+    media_type: String,
+    size: i64,
+    url: String,
+}
+
+#[derive(Serialize)]
+pub struct EventResponse {
+    action: String,
+    actor: Option<String>,
+    at: DateTime<Utc>,
+    details: Value,
+}
+
 pub async fn index(
     State(state): State<AdminState>,
     Extension(session): Extension<Session>,
@@ -594,13 +678,150 @@ async fn missing_report(state: &AdminState, session: &Session, report_id: Report
     Ok((StatusCode::NOT_FOUND, TemplateResponse(page)).into_response())
 }
 
+/// A report with the issue it is linked to, or with the issues it may match while it is linked to none. Nothing for an
+/// ID that names no report.
+async fn load_report(
+    state: &AdminState,
+    report_id: ReportId,
+) -> Result<Option<(ReportDetails, Option<IssueRecord>, Vec<PotentialIssueMatch>)>> {
+    let Some(details) = state.database.report_details(report_id).await? else {
+        return Ok(None);
+    };
+    let potential_issues = if details.report.issue_id.is_none() {
+        state.database.potential_issue_matches(report_id).await?
+    } else {
+        Vec::new()
+    };
+    let linked_issue = match details.report.issue_id {
+        Some(issue_id) => state.database.find_issue(issue_id).await?,
+        None => None,
+    };
+
+    Ok(Some((details, linked_issue, potential_issues)))
+}
+
+/// A report as JSON. A repeat's ID answers with the report it repeats, as the report's page does, since its source was
+/// told that ID for it.
+pub async fn json_show(State(state): State<AdminState>, Path(report_id): Path<ReportId>) -> Result<Response> {
+    let Some((details, linked_issue, potential_issues)) = load_report(&state, report_id).await? else {
+        return match state.database.report_with_repeat(report_id).await? {
+            Some(original) => Ok(Redirect::to(&format!("/api/reports/{original}")).into_response()),
+            None => Err(AppError::NotFound("Report not found")),
+        };
+    };
+    let signature_context = SignatureContext::of(&details);
+
+    let stacks = details
+        .fields
+        .iter()
+        .filter(|field| field.is_stack_trace())
+        .map(|field| {
+            let parsed = parse_stack_trace(&field_value_text(&field.value));
+            let stack = StackResponse {
+                signature: signature_context.signature(&parsed),
+                frames: parsed
+                    .rows
+                    .into_iter()
+                    .filter_map(StackFrameResponse::from_row)
+                    .collect(),
+                truncated: parsed.truncated,
+            };
+
+            (field.key.clone(), stack)
+        })
+        .collect();
+    let resubmissions = state.database.report_resubmissions(report_id).await?;
+
+    Ok(Json(ReportResponse {
+        id: details.report.id,
+        kind: details.report.kind.as_str(),
+        title: title_for_report(&details),
+        state: details.report.state.as_str(),
+        version: details.report.client_version.clone(),
+        build: details.report.build.clone(),
+        received_at: details.report.created_at,
+        times_received: resubmissions + 1,
+        fix: details.report.fix().map(|fix| FixResponse {
+            kind: fix.kind.as_str(),
+            reference: fix.reference,
+            title: fix.title,
+            url: fix.url,
+        }),
+        issue: linked_issue.map(|issue| IssueResponse {
+            id: issue.id,
+            title: issue.title,
+            state: issue.state.as_str(),
+            github_number: issue.github_number,
+            github_url: issue.github_url,
+            github_state: issue.github_state.as_str(),
+        }),
+        suggested_issues: potential_issues
+            .into_iter()
+            .map(|issue| SuggestedIssueResponse {
+                id: issue.id,
+                title: issue.title,
+                github_state: issue.github_state.as_str(),
+            })
+            .collect(),
+        fields: details
+            .fields
+            .into_iter()
+            .map(|field| (field.key, field.value))
+            .collect(),
+        stacks,
+        attachments: details
+            .attachments
+            .into_iter()
+            .map(|attachment| AttachmentResponse {
+                url: format!("/attachments/{}", attachment.id),
+                id: attachment.id,
+                name: attachment.name,
+                media_type: attachment.media_type,
+                size: attachment.size,
+            })
+            .collect(),
+        events: details
+            .events
+            .into_iter()
+            .map(|event| EventResponse {
+                action: event.action,
+                actor: event.actor_login,
+                at: event.created_at,
+                details: event.details,
+            })
+            .collect(),
+    })
+    .into_response())
+}
+
+impl StackFrameResponse {
+    /// Lines of a stack that aren't frames, such as a note that it may be partial, are left out.
+    fn from_row(row: StackTraceRow) -> Option<Self> {
+        let present = |value: String| (!value.is_empty()).then_some(value);
+        // A row without a symbol holds what the page shows in its place, which isn't part of the report.
+        let (symbol, module) = if row.unavailable {
+            (None, None)
+        } else {
+            (present(row.symbol), present(row.module))
+        };
+
+        Some(Self {
+            number: row.number?,
+            symbol,
+            module,
+            build_id: present(row.build_id),
+            address: row.address.starts_with("0x").then_some(row.address),
+        })
+    }
+}
+
 pub async fn show(
     State(state): State<AdminState>,
     Extension(session): Extension<Session>,
     Path(report_id): Path<ReportId>,
     Query(query): Query<ReportPageQuery>,
 ) -> Result<Response> {
-    let Some(details) = state.database.report_details(report_id).await? else {
+    let Some((details, linked_issue, potential_issues)) = load_report(&state, report_id).await? else {
         return missing_report(&state, &session, report_id).await;
     };
     let repeat_received_at = match query.repeat.and_then(|repeat| repeat.parse::<ReportId>().ok()) {
@@ -611,23 +832,16 @@ pub async fn show(
             .map(Timestamp),
         None => None,
     };
-    let potential_issues = if details.report.issue_id.is_none() {
+    let potential_issues = if potential_issues.is_empty() {
+        Vec::new()
+    } else {
         let version = details.report.client_version.as_str();
         let released_at = state.database.release_published_at(version).await?;
         let in_triage = details.report.state == ReportState::Triage;
-        state
-            .database
-            .potential_issue_matches(report_id)
-            .await?
+        potential_issues
             .into_iter()
             .map(|issue| PotentialIssueView::new(issue, version, released_at, in_triage))
             .collect()
-    } else {
-        Vec::new()
-    };
-    let linked_issue = match details.report.issue_id {
-        Some(issue_id) => state.database.find_issue(issue_id).await?,
-        None => None,
     };
     let issue_proposal = propose_issue(&details);
     let platform = field_string(&details.fields, "platform").unwrap_or_else(|| "Unknown".into());
@@ -700,17 +914,11 @@ pub async fn show(
     let mut known_fields = Vec::new();
     let mut unknown_fields = Vec::new();
 
-    let signal = field_string(&details.fields, "signal");
-    let process = field_string(&details.fields, "process");
-    let failure_reason = field_string(&details.fields, "failure_reason");
+    let signature_context = SignatureContext::of(&details);
     let report_kind = details.report.kind;
 
     for field in details.fields {
-        let value = field
-            .value
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| field.value.to_string());
+        let value = field_value_text(&field.value);
         let known = field.current_label.is_some();
         let is_stack = field.is_stack_trace();
         let key = field.key;
@@ -722,14 +930,7 @@ pub async fn show(
 
         let stack = is_stack.then(|| parse_stack_trace(&value));
         let stack_signature = stack.as_ref().and_then(|parsed| {
-            stack_fingerprint(
-                report_kind,
-                process.as_deref(),
-                signal.as_deref(),
-                failure_reason.as_deref(),
-                parsed,
-            )
-            .map(|full| StackSignatureView {
+            signature_context.signature(parsed).map(|full| StackSignatureView {
                 short: full[..12].to_owned(),
                 full,
             })
@@ -1469,6 +1670,35 @@ fn field_string(fields: &[crate::infrastructure::database::StoredDiagnosticField
         .find(|field| field.key == key)
         .and_then(|field| field.value.as_str())
         .map(str::to_owned)
+}
+
+/// What a report's stack signatures take from the rest of the report.
+struct SignatureContext {
+    kind: ReportKind,
+    process: Option<String>,
+    signal: Option<String>,
+    failure_reason: Option<String>,
+}
+
+impl SignatureContext {
+    fn of(details: &ReportDetails) -> Self {
+        Self {
+            kind: details.report.kind,
+            process: field_string(&details.fields, "process"),
+            signal: field_string(&details.fields, "signal"),
+            failure_reason: field_string(&details.fields, "failure_reason"),
+        }
+    }
+
+    fn signature(&self, stack: &ParsedStackTrace) -> Option<String> {
+        stack_fingerprint(
+            self.kind,
+            self.process.as_deref(),
+            self.signal.as_deref(),
+            self.failure_reason.as_deref(),
+            stack,
+        )
+    }
 }
 
 fn field_filter_url(key: &str, value: &str) -> String {

@@ -134,6 +134,14 @@ while the admin service is down or behind, so a script that watches for new repo
 newest one it has seen as it can afford, and skip the IDs it already has. A report held up for longer than that is
 missed.
 
+## A report as JSON
+
+`GET /api/reports/<id>` returns what a report's page shows as one JSON document, for scripts. It has the report's `id`,
+`kind`, `title`, `state`, `version`, `build`, `received_at`, `times_received` and `fix`; its `issue`, or the
+`suggested_issues` that share its stack signature while it has none; its submitted `fields` by key; `stacks`, which
+gives each stack trace field's signature and its frames, each with a symbol, module, build ID and address; its
+`attachments` with their addresses; and its activity as `events`. Like the pages, it needs a signed-in session.
+
 ## Runtime settings
 
 A maintainer can share a report with an agent through **Share YAML** on the report page. One click creates a link,

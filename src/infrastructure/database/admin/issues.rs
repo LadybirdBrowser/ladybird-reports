@@ -15,7 +15,8 @@ use crate::{
 
 use super::{
     GithubIssueAssignment, GithubIssueLink, IssueDetails, IssueRecord, IssueStateCounts, IssueSummary, ReportSummary,
-    insert_audit_event, lock_issue_operations, reports::in_lock_order,
+    insert_audit_event, lock_issue_operations,
+    reports::{in_lock_order, resubmissions_sql},
 };
 
 impl AdminDatabase {
@@ -337,14 +338,15 @@ impl AdminDatabase {
         };
 
         let load_reports = async {
-            let mut reports: Vec<ReportSummary> = sqlx::query_as(
-                "SELECT id, kind, client_version, state, created_at,
-                    (SELECT count(*) FROM report_repeats WHERE report_repeats.report_id = reports.id) AS resubmissions
+            let mut reports: Vec<ReportSummary> = sqlx::query_as(concat!(
+                "SELECT id, kind, client_version, state, created_at, ",
+                resubmissions_sql!(),
+                " AS resubmissions
                  FROM reports
                  WHERE issue_id = $1
                     AND storage_state = 'ready'
                  ORDER BY created_at DESC",
-            )
+            ))
             .bind(issue_id)
             .fetch_all(&self.pool)
             .await?;

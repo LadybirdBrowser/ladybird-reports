@@ -50,6 +50,15 @@ impl TitleFields {
 /// Reports per page. `list_reports` loads one extra row so a caller can tell whether another page exists.
 pub const REPORT_PAGE_SIZE: usize = 50;
 
+/// How often the source of `reports` sent it again after the first time, as an expression that a query selects. A macro,
+/// so that `concat!` can put it in a query's fixed text.
+macro_rules! resubmissions_sql {
+    () => {
+        "(SELECT count(*) FROM report_repeats WHERE report_repeats.report_id = reports.id)"
+    };
+}
+pub(super) use resubmissions_sql;
+
 /// The most distinct values offered as completions for a search key. One more is loaded, so a key with too many values
 /// to be useful can be recognised.
 pub const SEARCH_VALUE_LIMIT: usize = 25;
@@ -129,13 +138,14 @@ impl AdminDatabase {
                  WHERE signatures.report_id = reports.id
                     AND signatures.algorithm_version = ",
         );
-        sql.push_bind(STACK_SIGNATURE_VERSION).push(
-            ")
-                AS signature,
-                (SELECT count(*) FROM report_repeats WHERE report_repeats.report_id = reports.id) AS resubmissions
-             FROM reports
-             WHERE reports.storage_state = 'ready'",
-        );
+        sql.push_bind(STACK_SIGNATURE_VERSION)
+            .push(") AS signature, ")
+            .push(resubmissions_sql!())
+            .push(
+                " AS resubmissions
+                 FROM reports
+                 WHERE reports.storage_state = 'ready'",
+            );
 
         for term in &query.search.terms {
             push_text_search(&mut sql, term);
@@ -182,6 +192,20 @@ impl AdminDatabase {
         let mut reports = sql.build_query_as::<ReportSummary>().fetch_all(&self.pool).await?;
         self.populate_report_titles(&mut reports).await?;
         Ok(reports)
+    }
+
+    /// Counted as the report list counts it.
+    pub async fn report_resubmissions(&self, report_id: ReportId) -> Result<i64> {
+        let count = sqlx::query_scalar(concat!(
+            "SELECT ",
+            resubmissions_sql!(),
+            " FROM reports WHERE reports.id = $1"
+        ))
+        .bind(report_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(count.unwrap_or_default())
     }
 
     /// Counts come from two queries, each answered from an index alone: the per-state totals from

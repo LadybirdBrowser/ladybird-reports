@@ -63,6 +63,11 @@ pub fn is_commit_id(value: &str) -> bool {
     (7..=64).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// A stored field value as text: a string as it is, anything else as JSON.
+pub fn field_value_text(value: &serde_json::Value) -> String {
+    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+}
+
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct FieldDefinition {
     pub key: String,
