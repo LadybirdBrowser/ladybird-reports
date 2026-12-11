@@ -143,14 +143,8 @@ Attachments are written beneath `staging/<upload-id>` and validated before datab
 creates a report in `pending_files` and consumes the challenge. The application then atomically renames the staging
 directory to `reports/<yyyy>/<mm>/<dd>/<report-id>`, syncs the directories involved, and marks the report `stored`. The
 date is the UTC day of the timestamp in the report's UUIDv7, so no directory holds more than a day's reports, and the
-attachment store works out the directory from the report alone. Storage keys in the database keep the form
+attachment store works out the directory from the report alone. Storage keys in the database have the form
 `reports/<report-id>/<attachment-id>` and name a file rather than give its path.
-
-Reports were once stored directly in `reports/<report-id>`. The admin service moves any it finds there to their day
-when it starts, leaving one that is also stored by day for someone to look at, and logs what it moved and what it
-could not. Until those are all gone, reads, removals, and finalization look in the old place first, then in the new
-one. A report only ever moves from the one to the other, so this finds a report that moves while it is looked for,
-in any process.
 
 Text attachments are stored gzip-compressed: the public API compresses each one in place once it has validated it as
 UTF-8, so the size and SHA-256 on record are those of the uploaded text and the files can be read with `zcat`. Images

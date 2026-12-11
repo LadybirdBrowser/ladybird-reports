@@ -90,11 +90,7 @@ impl FileAttachmentStore {
         let staging_path = self.staging_path(upload_id);
         let report_path = self.report_directory(report_id);
 
-        // TODO: Stop looking in the legacy directory along with `relocate_legacy_reports`. It is looked in first, as
-        // reports only ever move from there to where they are stored now.
-        if tokio::fs::try_exists(self.legacy_report_directory(report_id)).await?
-            || tokio::fs::try_exists(&report_path).await?
-        {
+        if tokio::fs::try_exists(&report_path).await? {
             // An interrupted request may retry after the atomic rename. The final directory is authoritative when the
             // staging directory is absent, and the retry makes sure that the rename lasts.
             if tokio::fs::try_exists(&staging_path).await? {
@@ -109,28 +105,25 @@ impl FileAttachmentStore {
         self.sync_report_move(report_id).await
     }
 
-    /// Makes the move of a report's directory out of staging last: it syncs the staging directory it left and
-    /// `reports`, which holds it if it is stored the old way, and then, if it is stored by day, each directory from its
-    /// day up, as another upload may have made one of them without syncing it yet.
-    ///
-    /// A report that the admin service moves from `reports` to its day after it is looked for here was in `reports`
-    /// when that was synced, and the admin service syncs where it moves it to before where it moved it from.
+    /// Makes the move of a report's directory out of staging last: it syncs the staging directory it left, and each
+    /// directory from its day up to `reports`, as another upload may have made one of them without syncing it yet.
     async fn sync_report_move(&self, report_id: ReportId) -> Result<()> {
-        let reports = self.root.join("reports");
         sync_directory(self.root.join("staging")).await?;
-        sync_directory(reports.clone()).await?;
 
-        if tokio::fs::try_exists(self.report_directory(report_id)).await? {
-            sync_day_directories(&reports, [report_day(report_id)]).await?;
+        let reports = self.root.join("reports");
+        let mut directory = reports.join(report_day(report_id));
+        while directory != reports {
+            sync_directory(directory.clone()).await?;
+            directory.pop();
         }
 
-        Ok(())
+        sync_directory(reports).await
     }
 
     /// The contents of an attachment, uncompressed whether or not it is stored compressed.
     pub async fn read(&self, storage_key: &str) -> Result<Vec<u8>> {
-        let paths = self.paths_for_storage_key(storage_key)?;
-        tokio::task::spawn_blocking(move || paths.attempt(read_uncompressed))
+        let path = self.path_for_storage_key(storage_key)?;
+        tokio::task::spawn_blocking(move || read_uncompressed(&path))
             .await
             .map_err(AppError::internal)?
     }
@@ -138,8 +131,8 @@ impl FileAttachmentStore {
     /// Compresses an attachment that is stored as plain text, for those stored before text was compressed. Returns
     /// whether it did; an attachment that is compressed already, or gone, is left alone.
     pub async fn compress_stored_text(&self, storage_key: &str) -> Result<bool> {
-        let paths = self.paths_for_storage_key(storage_key)?;
-        let result = tokio::task::spawn_blocking(move || paths.attempt(compress_in_place))
+        let path = self.path_for_storage_key(storage_key)?;
+        let result = tokio::task::spawn_blocking(move || compress_in_place(&path))
             .await
             .map_err(AppError::internal)?;
 
@@ -160,90 +153,11 @@ impl FileAttachmentStore {
     }
 
     pub async fn remove_report(&self, report_id: ReportId) -> Result<()> {
-        // TODO: Stop removing the legacy directory along with `relocate_legacy_reports`. It is removed first, as
-        // reports only ever move from there to where they are stored now: a report that moves while it is removed is
-        // then removed from where it went.
-        for path in [
-            self.legacy_report_directory(report_id),
-            self.report_directory(report_id),
-        ] {
-            match tokio::fs::remove_dir_all(&path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
+        match tokio::fs::remove_dir_all(self.report_directory(report_id)).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
         }
-
-        Ok(())
-    }
-
-    /// Moves the report directories stored directly in `reports`, as they were before they were grouped by day, to
-    /// where they are stored now. A report that cannot be moved stays where it is, and is found there.
-    ///
-    /// TODO: Remove this, its call, and the legacy fallbacks it names once no public API stores reports the old way
-    /// and `reports` holds no report directory of its own any more: the admin service then logs that it found none.
-    pub async fn relocate_legacy_reports(&self) -> Result<Relocation> {
-        let reports = self.root.join("reports");
-
-        // Listed first, so that the directory is not changed while it is read.
-        let mut legacy = Vec::new();
-        let mut directory = tokio::fs::read_dir(&reports).await?;
-        while let Some(entry) = directory.next_entry().await? {
-            let Some(report_id) = entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.parse::<ReportId>().ok())
-            else {
-                continue;
-            };
-
-            if entry.file_type().await?.is_dir() {
-                legacy.push(report_id);
-            }
-        }
-
-        let mut relocation = Relocation::default();
-        let mut days = HashSet::new();
-        for report_id in legacy {
-            let source = self.legacy_report_directory(report_id);
-            let destination = self.report_directory(report_id);
-
-            let moved = async {
-                if tokio::fs::try_exists(&destination).await? {
-                    return Ok(false);
-                }
-
-                tokio::fs::create_dir_all(destination.parent().expect("a report directory is in a day directory"))
-                    .await?;
-                days.insert(report_day(report_id));
-                tokio::fs::rename(&source, &destination).await?;
-                Ok::<_, std::io::Error>(true)
-            }
-            .await;
-
-            match moved {
-                Ok(true) => relocation.moved += 1,
-                Ok(false) => {
-                    tracing::warn!(
-                        event = "attachments.legacy_report_kept",
-                        %report_id,
-                        "A report directory exists both where it is stored now and where it was stored before"
-                    );
-                    relocation.kept += 1;
-                }
-                // Removed since it was listed.
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    tracing::warn!(event = "attachments.legacy_report_move_failed", %report_id, ?error);
-                    relocation.failed += 1;
-                }
-            }
-        }
-
-        // Also after a failure, for the reports that did move.
-        sync_day_directories(&reports, days).await?;
-
-        Ok(relocation)
     }
 
     pub async fn stale_staging_uploads(&self, older_than: std::time::SystemTime) -> Result<Vec<UploadId>> {
@@ -289,14 +203,9 @@ impl FileAttachmentStore {
             .join(report_id.to_string())
     }
 
-    /// Where a report's attachments were stored before they were grouped by day.
-    fn legacy_report_directory(&self, report_id: ReportId) -> PathBuf {
-        self.root.join("reports").join(report_id.to_string())
-    }
-
     /// The file a storage key names. Keys have the form `reports/<report-id>/<attachment-id>`, as they did when that
     /// was also where the file was, and the store decides where that is now.
-    fn paths_for_storage_key(&self, storage_key: &str) -> Result<AttachmentPaths> {
+    fn path_for_storage_key(&self, storage_key: &str) -> Result<PathBuf> {
         let mut components = storage_key.split('/');
 
         let prefix = components.next();
@@ -309,40 +218,7 @@ impl FileAttachmentStore {
             return Err(AppError::Internal(anyhow::anyhow!("invalid attachment storage key")));
         };
 
-        let file_name = attachment_id.to_string();
-        Ok(AttachmentPaths {
-            legacy: self.legacy_report_directory(report_id).join(&file_name),
-            current: self.report_directory(report_id).join(file_name),
-        })
-    }
-}
-
-/// What moving the legacy report directories did.
-#[derive(Debug, Default, PartialEq)]
-pub struct Relocation {
-    pub moved: usize,
-    /// Those that were also where reports are stored now, and were left for someone to look at.
-    pub kept: usize,
-    pub failed: usize,
-}
-
-/// Where an attachment was stored before reports were grouped by day, and where it is stored now.
-///
-/// TODO: Replace this with the current path along with `FileAttachmentStore::relocate_legacy_reports`.
-struct AttachmentPaths {
-    legacy: PathBuf,
-    current: PathBuf,
-}
-
-impl AttachmentPaths {
-    /// Performs an operation on the attachment where it was stored before, or else where it is stored now. Reports
-    /// only ever move from the one to the other, so one that moves in between is still found, and a file missing
-    /// from both is gone.
-    fn attempt<T>(&self, operation: impl Fn(&Path) -> Result<T>) -> Result<T> {
-        match operation(&self.legacy) {
-            Err(AppError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => operation(&self.current),
-            result => result,
-        }
+        Ok(self.report_directory(report_id).join(attachment_id.to_string()))
     }
 }
 
@@ -622,39 +498,6 @@ fn validate_png(path: &Path, maximum_pixels: u64, maximum_decoded_bytes: usize) 
     Ok(())
 }
 
-/// Syncs the directories of the given days, `<yyyy>/<mm>/<dd>` in `reports`, and every directory above them up to
-/// `reports` itself, deepest first, so that each entry lasts once the directory holding it does.
-async fn sync_day_directories(reports: &Path, days: impl IntoIterator<Item = String>) -> Result<()> {
-    let mut directories = std::collections::BTreeSet::new();
-    for day in days {
-        let mut directory = PathBuf::from(day);
-        loop {
-            directories.insert(directory.clone());
-            if !directory.pop() || directory.as_os_str().is_empty() {
-                break;
-            }
-        }
-    }
-
-    let mut directories: Vec<_> = directories
-        .into_iter()
-        .map(|directory| reports.join(directory))
-        .collect();
-    directories.sort_by_key(|directory| std::cmp::Reverse(directory.components().count()));
-    directories.push(reports.to_owned());
-
-    // Each one is synced even if another could not be, and the first failure is returned.
-    let mut first_failure = None;
-    for directory in directories {
-        if let Err(error) = sync_directory(directory.clone()).await {
-            tracing::warn!(event = "attachments.directory_sync_failed", ?directory, ?error);
-            first_failure.get_or_insert(error);
-        }
-    }
-
-    first_failure.map_or(Ok(()), Err)
-}
-
 async fn sync_directory(path: PathBuf) -> Result<()> {
     tokio::task::spawn_blocking(move || std::fs::File::open(path)?.sync_all())
         .await
@@ -874,135 +717,6 @@ mod tests {
         assert_eq!(store.read(&key).await.expect("read attachment"), b"image");
 
         store.remove_report(report_id).await.expect("remove report");
-        assert!(!store.report_directory(report_id).exists());
-    }
-
-    #[tokio::test]
-    async fn legacy_report_directories_are_relocated_and_found_until_they_are() {
-        let directory = tempfile::tempdir().expect("create attachment root");
-        let store = FileAttachmentStore::open(directory.path())
-            .await
-            .expect("open attachment store");
-        let reports = directory.path().join("reports");
-        let earlier = report_id_at(1_797_033_599);
-        let later = report_id_at(1_797_033_600);
-        let attachment_id = AttachmentId::new();
-
-        for report_id in [earlier, later] {
-            let legacy = reports.join(report_id.to_string());
-            tokio::fs::create_dir(&legacy).await.expect("create legacy report");
-            tokio::fs::write(legacy.join(attachment_id.to_string()), report_id.to_string())
-                .await
-                .expect("write legacy attachment");
-        }
-        // Only report directories are moved.
-        tokio::fs::write(reports.join(ReportId::new().to_string()), b"")
-            .await
-            .expect("write stray file");
-
-        let key = |report_id: ReportId| format!("reports/{report_id}/{attachment_id}");
-        assert_eq!(
-            store.read(&key(earlier)).await.expect("read legacy"),
-            earlier.to_string().as_bytes()
-        );
-
-        assert_eq!(
-            store.relocate_legacy_reports().await.expect("relocate"),
-            Relocation {
-                moved: 2,
-                kept: 0,
-                failed: 0
-            }
-        );
-        for report_id in [earlier, later] {
-            assert!(!reports.join(report_id.to_string()).exists());
-            assert!(store.report_directory(report_id).is_dir());
-            assert_eq!(
-                store.read(&key(report_id)).await.expect("read relocated"),
-                report_id.to_string().as_bytes()
-            );
-        }
-        assert!(reports.join("2026/12/11").join(earlier.to_string()).is_dir());
-        assert!(reports.join("2026/12/12").join(later.to_string()).is_dir());
-
-        assert_eq!(
-            store.relocate_legacy_reports().await.expect("relocate again"),
-            Relocation::default()
-        );
-
-        // A report that an older public API stored after the move is still found and removed.
-        let straggler = ReportId::new();
-        let legacy = reports.join(straggler.to_string());
-        tokio::fs::create_dir(&legacy).await.expect("create straggler");
-        tokio::fs::write(legacy.join(attachment_id.to_string()), b"late")
-            .await
-            .expect("write straggler");
-        assert_eq!(store.read(&key(straggler)).await.expect("read straggler"), b"late");
-        store.remove_report(straggler).await.expect("remove straggler");
-        assert!(!legacy.exists());
-
-        // One that is in both places is left for someone to look at, and the one it was is still the one that is read.
-        let both = ReportId::new();
-        for directory in [reports.join(both.to_string()), store.report_directory(both)] {
-            tokio::fs::create_dir_all(&directory).await.expect("create report");
-            tokio::fs::write(directory.join(attachment_id.to_string()), directory.to_str().unwrap())
-                .await
-                .expect("write attachment");
-        }
-        assert_eq!(
-            store.relocate_legacy_reports().await.expect("relocate both"),
-            Relocation {
-                moved: 0,
-                kept: 1,
-                failed: 0
-            }
-        );
-        assert_eq!(
-            store.read(&key(both)).await.expect("read kept"),
-            reports.join(both.to_string()).to_str().unwrap().as_bytes()
-        );
-        store.remove_report(both).await.expect("remove both");
-        assert!(!reports.join(both.to_string()).exists());
-        assert!(!store.report_directory(both).exists());
-    }
-
-    #[test]
-    fn an_attachment_that_moves_while_it_is_looked_for_is_found() {
-        let directory = tempfile::tempdir().expect("create attachment root");
-        let paths = AttachmentPaths {
-            legacy: directory.path().join("legacy/attachment"),
-            current: directory.path().join("current/attachment"),
-        };
-        std::fs::create_dir(directory.path().join("legacy")).expect("create legacy report");
-        std::fs::write(&paths.legacy, b"moving").expect("write attachment");
-
-        // The report moves just before the file is opened where it was.
-        let contents = paths
-            .attempt(|path| {
-                if path == paths.legacy {
-                    std::fs::rename(directory.path().join("legacy"), directory.path().join("current"))?;
-                }
-                Ok(std::fs::read(path)?)
-            })
-            .expect("read moved attachment");
-        assert_eq!(contents, b"moving");
-    }
-
-    #[tokio::test]
-    async fn a_report_that_an_older_public_api_stored_is_finalized_already() {
-        let directory = tempfile::tempdir().expect("create attachment root");
-        let store = FileAttachmentStore::open(directory.path())
-            .await
-            .expect("open attachment store");
-        let report_id = ReportId::new();
-        tokio::fs::create_dir(directory.path().join("reports").join(report_id.to_string()))
-            .await
-            .expect("create legacy report");
-
-        store
-            .finalize(UploadId::new(), report_id)
-            .await
-            .expect("finalize a report that is stored");
         assert!(!store.report_directory(report_id).exists());
     }
 

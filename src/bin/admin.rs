@@ -48,19 +48,6 @@ async fn run() -> Result<()> {
     let attachments =
         FileAttachmentStore::open(std::env::var("ATTACHMENT_ROOT").unwrap_or_else(|_| "./data/attachments".into()))
             .await?;
-    // TODO: Remove along with `FileAttachmentStore::relocate_legacy_reports`.
-    match attachments.relocate_legacy_reports().await {
-        Ok(relocation) if relocation.kept == 0 && relocation.failed == 0 => {
-            tracing::info!(event = "attachments.legacy_reports_relocated", moved = relocation.moved,)
-        }
-        Ok(relocation) => tracing::warn!(
-            event = "attachments.legacy_reports_remaining",
-            moved = relocation.moved,
-            kept = relocation.kept,
-            failed = relocation.failed,
-        ),
-        Err(error) => tracing::warn!(event = "attachments.legacy_relocation_failed", ?error),
-    }
     let github = GithubClient::new(
         required_environment("GITHUB_CLIENT_ID")?,
         required_environment("GITHUB_CLIENT_SECRET")?,
