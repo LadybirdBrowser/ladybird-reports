@@ -331,8 +331,12 @@ async fn generated_reporting_role_has_only_the_ingestion_surface() {
         attachment_bytes
     );
     // Text is stored compressed, while the size and digest on record are those of what was uploaded.
-    let on_disk =
-        std::fs::read(attachments.root().join(&stored_attachment.storage_key)).expect("read stored attachment file");
+    let on_disk = std::fs::read(
+        attachments
+            .report_directory(report_id)
+            .join(stored_attachment.id.to_string()),
+    )
+    .expect("read stored attachment file");
     assert!(on_disk.starts_with(&[0x1f, 0x8b]), "stored as gzip");
     assert_ne!(on_disk, attachment_bytes);
     assert_eq!(stored_attachment.size, attachment_bytes.len() as i64);
@@ -2559,7 +2563,7 @@ async fn assert_repeated_submissions_are_folded(
     let repeated = post(&repeated_report).await.1.expect("repeat has a receipt");
     assert_eq!(check().await, 1);
     assert!(!exists(repeated).await);
-    assert!(!attachments.root().join("reports").join(repeated.to_string()).exists());
+    assert!(!attachments.report_directory(repeated).exists());
     assert_eq!(resubmissions(first).await.len(), 1);
     let leftovers: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM challenges WHERE report_id = $1)
