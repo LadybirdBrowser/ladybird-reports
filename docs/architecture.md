@@ -141,7 +141,12 @@ identifier, never after client input.
 
 Attachments are written beneath `staging/<upload-id>` and validated before database acceptance. The database transaction
 creates a report in `pending_files` and consumes the challenge. The application then atomically renames the staging
-directory to `reports/<report-id>` and marks the report `ready`.
+directory to `reports/<report-id>` and marks the report `stored`. Storage keys in the database have the form
+`reports/<report-id>/<attachment-id>` and name a file rather than give its path.
+
+Reports are about to be stored by day instead, in `reports/<yyyy>/<mm>/<dd>/<report-id>` for the UTC day of the
+timestamp in the report's UUIDv7. So that every process can already find them there, reads, removals, and finalization
+look in `reports/<report-id>` first and then in the report's day.
 
 Text attachments are stored gzip-compressed: the public API compresses each one in place once it has validated it as
 UTF-8, so the size and SHA-256 on record are those of the uploaded text and the files can be read with `zcat`. Images

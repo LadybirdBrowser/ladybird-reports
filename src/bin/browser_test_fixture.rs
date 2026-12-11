@@ -203,9 +203,9 @@ async fn main() -> Result<()> {
         .to_vec();
     attachment_bytes.resize(3756, b'x');
     let storage_key = format!("reports/{REPORT_ID}/{attachment_id}");
-    let attachment_directory = std::path::PathBuf::from(required_environment("ATTACHMENT_ROOT")?)
-        .join("reports")
-        .join(REPORT_ID);
+    let attachment_directory = FileAttachmentStore::open(required_environment("ATTACHMENT_ROOT")?)
+        .await?
+        .report_directory(REPORT_ID.parse::<ReportId>().expect("valid fixture UUIDv7"));
     if tokio::fs::try_exists(&attachment_directory).await? {
         tokio::fs::remove_dir_all(&attachment_directory).await?;
     }
