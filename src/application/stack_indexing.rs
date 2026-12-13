@@ -18,13 +18,6 @@ const RETRY_DELAY: Duration = Duration::from_secs(30);
 /// an indexing run fails, it first scans for traces that were never indexed, so a report that became ready while the
 /// service was down or disconnected is not left behind.
 pub async fn run_stack_indexer(database: AdminDatabase, attachments: FileAttachmentStore) {
-    // TODO: Remove this fold, with `AdminDatabase::fold_earlier_repeats`, its test and its paragraph in
-    // docs/architecture.md, in a release made once the release that introduced it has been deployed for 48 hours. By
-    // then every report from before it has lost its source identifier, so it can no longer find anything to fold.
-    if let Err(error) = fold_earlier_repeats(&database, &attachments).await {
-        tracing::warn!(event = "report.fold_earlier_repeats_failed", ?error);
-    }
-
     loop {
         if let Err(error) = index_until_it_fails(&database, &attachments).await {
             tracing::warn!(event = "stack_index.failed", ?error);
@@ -66,18 +59,6 @@ pub async fn check_stored_reports(database: &AdminDatabase, attachments: &FileAt
     while let Some(outcome) = database.check_next_stored_report().await? {
         count += 1;
         remove_repeat_files(attachments, outcome).await;
-    }
-
-    Ok(count)
-}
-
-/// Folds the reports that repeated an earlier one before reports were checked on arrival, and returns how many.
-pub async fn fold_earlier_repeats(database: &AdminDatabase, attachments: &FileAttachmentStore) -> Result<usize> {
-    let repeats = database.fold_earlier_repeats().await?;
-    let count = repeats.len();
-
-    for repeat in repeats {
-        remove_repeat_files(attachments, repeat).await;
     }
 
     Ok(count)

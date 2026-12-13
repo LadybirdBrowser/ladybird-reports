@@ -7,9 +7,7 @@ use axum::{
 };
 use chrono::{Duration, TimeZone, Utc};
 use ladybird_reports::{
-    application::{
-        ReportIngestionService, backfill_failure_reasons, check_stored_reports, fold_earlier_repeats, run_stack_indexer,
-    },
+    application::{ReportIngestionService, backfill_failure_reasons, check_stored_reports, run_stack_indexer},
     domain::{
         AttachmentManifest, AttachmentMediaType, AuditAction, DiagnosticField, FieldKind, FieldValue, GithubLinkState,
         GithubSyncSource, IssueId, IssueReportAction, IssueSearch, IssueState, ReportFix, ReportFixKind, ReportId,
@@ -2651,65 +2649,21 @@ async fn assert_repeated_submissions_are_folded(
         .collect::<Vec<_>>();
     assert_eq!(counted, vec![1]);
 
-    // Repeats that were shown before reports were checked on arrival are folded as well, at the time they were
-    // received, unless a maintainer has moved them on.
-    let mut earlier = Vec::new();
-    for _ in 0..3 {
-        earlier.push(submit(crash_loop, manifest("ladybird-earlier")).await);
-    }
-    sqlx::query(
-        "UPDATE reports
-         SET storage_state = 'ready', state = CASE WHEN id = $2 THEN 'rejected' ELSE 'triage' END
-         WHERE id = ANY($1)",
-    )
-    .bind(earlier.iter().map(|report_id| report_id.0).collect::<Vec<_>>())
-    .bind(earlier[2])
-    .execute(pool)
-    .await
-    .expect("show the reports as before");
-    let received: chrono::DateTime<Utc> = sqlx::query_scalar("SELECT created_at FROM reports WHERE id = $1")
-        .bind(earlier[1])
-        .fetch_one(pool)
-        .await
-        .expect("read when the repeat was received");
-    // The report to fold was repeated itself, as one shown before an earlier copy was stored can be. Its repeat moves
-    // to the report it repeats.
-    let repeat_received: chrono::DateTime<Utc> = sqlx::query_scalar(
-        "WITH repeat AS (
-            INSERT INTO report_repeats (id, report_id, submission_id, manifest_digest, received_at)
-            SELECT $1, id, $2, manifest_digest, created_at + interval '1 second' FROM reports WHERE id = $3
-            RETURNING id, report_id, received_at
-         ),
-         event AS (
-            INSERT INTO audit_events (action, entity_id, details, created_at)
-            SELECT $4, report_id, jsonb_build_object('report_id', id), received_at FROM repeat
-         )
-         SELECT received_at FROM repeat",
-    )
-    .bind(ReportId::new())
-    .bind(SubmissionId::new())
-    .bind(earlier[1])
-    .bind(AuditAction::ReportResubmitted)
-    .fetch_one(pool)
-    .await
-    .expect("record a repeat of the report to fold");
-    // The report to fold has the submission ID of a repeat folded already, as a submission sent again while its first
-    // copy was uploading has once that copy is folded. It's folded all the same.
+    // A report with the submission ID of a repeat folded already, as a submission sent again while its first copy was
+    // uploading has once that copy is folded, is folded all the same.
+    let earlier = submit(crash_loop, manifest("ladybird-earlier")).await;
+    assert_eq!(check().await, 1);
+    let copy = submit(crash_loop, manifest("ladybird-earlier")).await;
     sqlx::query(
         "UPDATE reports SET submission_id = (SELECT submission_id FROM report_repeats WHERE id = $1) WHERE id = $2",
     )
     .bind(repeated)
-    .bind(earlier[1])
+    .bind(copy)
     .execute(pool)
     .await
-    .expect("give the report to fold a repeat's submission ID");
-    assert_eq!(
-        fold_earlier_repeats(database, attachments)
-            .await
-            .expect("fold earlier repeats"),
-        1
-    );
-    assert!(exists(earlier[0]).await && !exists(earlier[1]).await && exists(earlier[2]).await);
+    .expect("give the copy a repeat's submission ID");
+    assert_eq!(check().await, 1);
+    assert!(exists(earlier).await && !exists(copy).await);
     let copies: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM report_repeats
          WHERE submission_id = (SELECT submission_id FROM report_repeats WHERE id = $1)",
@@ -2719,20 +2673,7 @@ async fn assert_repeated_submissions_are_folded(
     .await
     .expect("count the copies of the submission");
     assert_eq!(copies, 2);
-    let repeats: Vec<chrono::DateTime<Utc>> =
-        sqlx::query_scalar("SELECT received_at FROM report_repeats WHERE report_id = $1 ORDER BY received_at")
-            .bind(earlier[0])
-            .fetch_all(pool)
-            .await
-            .expect("read the repeats of the earlier report");
-    assert_eq!(repeats, vec![received, repeat_received]);
-    let mut listed = resubmissions(earlier[0]).await;
-    listed.sort();
-    assert_eq!(listed, vec![received, repeat_received]);
-    assert_eq!(
-        fold_earlier_repeats(database, attachments).await.expect("fold again"),
-        0
-    );
+    assert_eq!(resubmissions(earlier).await.len(), 1);
 
     // A retry of the submission is given the copy with its manifest, and the first such copy if there are several.
     let receipt = |digest: String| async move {
@@ -2747,11 +2688,11 @@ async fn assert_repeated_submissions_are_folded(
         .expect("find the receipt of the submission")
     };
     let folded_digest: String = sqlx::query_scalar("SELECT manifest_digest FROM report_repeats WHERE id = $1")
-        .bind(earlier[1])
+        .bind(copy)
         .fetch_one(pool)
         .await
         .expect("read the manifest digest of the folded copy");
-    assert_eq!(receipt(folded_digest.clone()).await, (earlier[1].0, true));
+    assert_eq!(receipt(folded_digest.clone()).await, (copy.0, true));
     sqlx::query("UPDATE report_repeats SET manifest_digest = $2 WHERE id = $1")
         .bind(repeated)
         .bind(&folded_digest)

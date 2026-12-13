@@ -75,33 +75,6 @@ impl AdminDatabase {
         Ok(Some(outcome))
     }
 
-    /// Folds the reports in triage that repeat an earlier report from the same source, which arrived before reports
-    /// were checked on arrival. Only reports no maintainer has linked or moved on are folded, and only while their
-    /// source identifier is kept. A later run finds nothing left to fold.
-    pub async fn fold_earlier_repeats(&self) -> Result<Vec<RepeatCheck>> {
-        let mut transaction = self.pool.begin().await?;
-        lock_repeat_checks(&mut transaction).await?;
-
-        let reports = sqlx::query_as::<_, Submission>(
-            "SELECT id, submission_id, manifest_digest, kind, client_version, build, source_client_key, created_at
-             FROM reports
-             WHERE storage_state = 'ready' AND state = 'triage' AND issue_id IS NULL AND source_client_key IS NOT NULL
-             ORDER BY created_at, id",
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-
-        let mut folded = Vec::new();
-        for report in reports {
-            if let Some(original) = earlier_report_with_same_contents(&mut transaction, &report).await? {
-                folded.push(fold_repeat(&mut transaction, &report, original).await?);
-            }
-        }
-
-        transaction.commit().await?;
-        Ok(folded)
-    }
-
     /// The report that a repeat was folded into, found by the ID its submission was given.
     pub async fn report_with_repeat(&self, repeat_id: ReportId) -> Result<Option<ReportId>> {
         sqlx::query_scalar(
@@ -138,20 +111,8 @@ async fn lock_repeat_checks(connection: &mut PgConnection) -> Result<()> {
 
 /// Deletes a repeat and records it on the report it repeats, at the time it was received. Its fields and attachments
 /// go with it, and its files once this is committed. Its challenge goes as well, rather than being freed for another
-/// submission, and its own submission event, which the new event takes the place of. Repeats already recorded on it
-/// move to the report it repeats, with their events: `fold_earlier_repeats` can fold a report that was shown, and
-/// repeated, before an earlier copy of it was stored.
+/// submission, and its own submission event, which the new event takes the place of.
 async fn fold_repeat(connection: &mut PgConnection, report: &Submission, original: ReportId) -> Result<RepeatCheck> {
-    // Moved before the report is deleted, which would delete them with it.
-    sqlx::query(
-        "WITH events AS (UPDATE audit_events SET entity_id = $2 WHERE entity_id = $1 AND action = $3)
-         UPDATE report_repeats SET report_id = $2 WHERE report_id = $1",
-    )
-    .bind(report.id)
-    .bind(original)
-    .bind(AuditAction::ReportResubmitted)
-    .execute(&mut *connection)
-    .await?;
     sqlx::query(
         "WITH
             challenge AS (DELETE FROM challenges WHERE report_id = $1),
