@@ -310,11 +310,13 @@ fn page_url_field(fields: &serde_json::Map<String, Value>) -> Option<DiscordEmbe
     })
 }
 
-/// One line of the stack preview: a frame, or a run of consecutive frames the client sent no symbol for.
+/// One line of the stack preview: a frame, or a run of consecutive frames in one module that have no symbol.
 struct PreviewLine {
     first: u32,
     last: u32,
     symbol: Option<String>,
+    module: String,
+    address: String,
 }
 
 impl PreviewLine {
@@ -323,13 +325,23 @@ impl PreviewLine {
     }
 
     fn render(&self) -> String {
+        const MAX_MODULE_CHARACTERS: usize = 64;
+
+        let module = truncate_text(&self.module.replace('`', "′"), MAX_MODULE_CHARACTERS);
         let frames = if self.first == self.last {
             format!("#{}", self.first)
         } else {
             format!("#{}–#{}", self.first, self.last)
         };
 
-        format!("`{frames}` `{}`\n", self.symbol.as_deref().unwrap_or("Unavailable"))
+        let location = match &self.symbol {
+            Some(symbol) => symbol.clone(),
+            None if module.is_empty() => "Unavailable".into(),
+            None if self.first == self.last => format!("{module} + {}", self.address),
+            None => module,
+        };
+
+        format!("`{frames}` `{location}`\n")
     }
 }
 
@@ -360,7 +372,7 @@ fn stack_description(stack: &str, configuration: &DiscordConfiguration) -> Strin
         if frame.unavailable
             && let Some(run) = lines
                 .last_mut()
-                .filter(|run| run.symbol.is_none() && run.last + 1 == number)
+                .filter(|run| run.symbol.is_none() && run.module == frame.module && run.last + 1 == number)
         {
             run.last = number;
             continue;
@@ -378,6 +390,8 @@ fn stack_description(stack: &str, configuration: &DiscordConfiguration) -> Strin
             first: number,
             last: number,
             symbol,
+            module: frame.module.clone(),
+            address: frame.address.clone(),
         });
     }
 
@@ -723,6 +737,32 @@ mod tests {
         let text = format!("Native stack (binary build ID, object address):\n{stack}");
 
         assert_eq!(preview(&text), "**Stack trace**\n`#0–#127` `Unavailable`");
+    }
+
+    #[test]
+    fn frames_without_symbols_name_their_modules() {
+        assert_eq!(
+            preview(include_str!("../../tests/fixtures/windows-modules-stack.txt")),
+            "**Stack trace**\n`#0` `nvwgf2umx.dll + 0x7e94cf`\n`#1` `KERNEL32.dll + 0x1259c`\n\
+             `#2` `ntdll.dll + 0x5af77`"
+        );
+
+        let text = format!(
+            "#0 unavailable\n#1 {BUILD} 0x1\n#2 {BUILD} 0x2\n\n\
+             Modules (binary build ID, file name):\n{BUILD} driver`.so"
+        );
+        assert_eq!(
+            preview(&text),
+            "**Stack trace**\n`#0` `Unavailable`\n`#1–#2` `driver′.so`"
+        );
+
+        let name = "a".repeat(70);
+        let text = format!("#0 {BUILD} 0x1 at {name}x.so\n#1 {BUILD} 0x2 at {name}y.so");
+        assert_eq!(
+            preview(&text).lines().count(),
+            3,
+            "names that differ after the cut stay apart"
+        );
     }
 
     #[test]
