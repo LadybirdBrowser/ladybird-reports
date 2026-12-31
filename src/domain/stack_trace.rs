@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use sha2::{Digest, Sha256};
 
 use super::ReportKind;
@@ -11,6 +13,8 @@ const MAX_SIGNATURE_FRAMES: usize = 24;
 const SIGNATURE_FRAMES: usize = 5;
 const SIGNATURE_ADDRESSES: usize = 3;
 const NATIVE_STACK_HEADER: &str = "Native stack (binary build ID, object address):";
+const MODULES_HEADER: &str = "Modules (binary build ID, file name):";
+const SYMBOL_SERVER_KEYS_HEADER: &str = "Symbol server keys (binary build ID, binary timestamp and size, PDB name):";
 
 /// A presentation of a submitted stack. The original text remains in report_fields.
 pub struct ParsedStackTrace {
@@ -27,6 +31,7 @@ pub struct StackTraceRow {
     pub number: Option<u32>,
     pub top: bool,
     pub symbol: String,
+    /// The file name of the binary the frame is in. Empty when the report doesn't say.
     pub module: String,
     pub address: String,
     pub build_id: String,
@@ -42,8 +47,9 @@ pub fn parse_stack_trace(text: &str) -> ParsedStackTrace {
     let mut address_keys = Vec::new();
     let mut frame_count = 0;
     let mut truncated = false;
+    let (lines, modules) = split_off_modules(text);
 
-    for (index, line) in text.lines().enumerate() {
+    for (index, line) in lines.into_iter().enumerate() {
         if index >= MAX_RENDERED_LINES {
             truncated = true;
             break;
@@ -55,7 +61,7 @@ pub fn parse_stack_trace(text: &str) -> ParsedStackTrace {
             continue;
         }
 
-        let row = parse_frame(line).unwrap_or_else(|| StackTraceRow {
+        let mut row = parse_frame(line).unwrap_or_else(|| StackTraceRow {
             number: None,
             top: false,
             symbol: String::new(),
@@ -76,8 +82,18 @@ pub fn parse_stack_trace(text: &str) -> ParsedStackTrace {
         {
             frame_keys.push(name);
         }
-        if row.unavailable && !row.build_id.is_empty() && address_keys.len() < SIGNATURE_ADDRESSES {
+        // Stored signatures leave out the frames whose own line names a module but no symbol.
+        if row.unavailable
+            && row.module.is_empty()
+            && !row.build_id.is_empty()
+            && address_keys.len() < SIGNATURE_ADDRESSES
+        {
             address_keys.push(format!("{}:{}", row.build_id, row.address));
+        }
+        if row.module.is_empty()
+            && let Some(module) = modules.get(row.build_id.as_str())
+        {
+            row.module = (*module).to_owned();
         }
         rows.push(row);
     }
@@ -89,6 +105,45 @@ pub fn parse_stack_trace(text: &str) -> ParsedStackTrace {
         address_keys,
         truncated,
     }
+}
+
+/// The lines of a stack without the sections about the binaries in it, and the binaries' file names by build ID. Lines in
+/// those sections that don't start with a build ID are kept, so that they remain visible.
+fn split_off_modules(text: &str) -> (Vec<&str>, HashMap<&str, &str>) {
+    let mut lines = Vec::new();
+    let mut modules = HashMap::new();
+    let mut section = None;
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if [MODULES_HEADER, SYMBOL_SERVER_KEYS_HEADER].contains(&trimmed) {
+            section = Some(trimmed);
+            continue;
+        }
+        if trimmed.is_empty() {
+            section = None;
+        }
+
+        match (section, trimmed.split_once(' ')) {
+            (Some(header), Some((build_id, name))) if is_build_id(build_id) => {
+                let name = file_name(name.trim());
+                if header == MODULES_HEADER && !name.is_empty() && name != "unavailable" {
+                    modules.insert(build_id, name);
+                }
+            }
+            _ => lines.push(line),
+        }
+    }
+
+    (lines, modules)
+}
+
+fn is_build_id(text: &str) -> bool {
+    text.len() >= 16 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// Identifies the crash a stack belongs to. A failure reason that says where and why the process stopped is the best
@@ -168,7 +223,7 @@ fn parse_frame(line: &str) -> Option<StackTraceRow> {
     }
 
     let first = rest.split_whitespace().next()?;
-    let build_id = if first.len() >= 16 && first.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    let build_id = if is_build_id(first) {
         rest = rest.get(first.len()..)?.trim_start();
         first.to_owned()
     } else {
@@ -183,6 +238,12 @@ fn parse_frame(line: &str) -> Option<StackTraceRow> {
     if rest.is_empty() {
         return Some(unavailable_frame(number, address.to_owned(), build_id));
     }
+    if let Some(module) = rest.strip_prefix("at ") {
+        return Some(StackTraceRow {
+            module: file_name(module.trim()).to_owned(),
+            ..unavailable_frame(number, address.to_owned(), build_id)
+        });
+    }
     let (symbol, module) = match rest.rsplit_once(" at ") {
         Some((symbol, module)) => (symbol.trim(), module.trim()),
         None => (rest.trim(), ""),
@@ -191,12 +252,11 @@ fn parse_frame(line: &str) -> Option<StackTraceRow> {
         return None;
     }
 
-    let module = module.rsplit(['/', '\\']).next().unwrap_or(module);
     Some(StackTraceRow {
         number: Some(number),
         top: number == 0,
         symbol: symbol.to_owned(),
-        module: module.to_owned(),
+        module: file_name(module).to_owned(),
         address: address.to_owned(),
         build_id,
         raw: String::new(),
@@ -210,7 +270,7 @@ fn unavailable_frame(number: u32, address: String, build_id: String) -> StackTra
         number: Some(number),
         top: number == 0,
         symbol: "Unavailable".into(),
-        module: "—".into(),
+        module: String::new(),
         address,
         build_id,
         raw: String::new(),
@@ -419,6 +479,76 @@ mod tests {
             assert_eq!(row.build_id, "3c66d912e69f3437bc0fbb00f7d342e9");
             assert!(!row.relevant);
         }
+    }
+
+    #[test]
+    fn frames_name_the_modules_that_a_linux_report_lists() {
+        let parsed = parse_stack_trace(include_str!("../../tests/fixtures/linux-modules-stack.txt"));
+        let modules = parsed.rows.iter().map(|row| row.module.as_str()).collect::<Vec<_>>();
+
+        assert_eq!(modules[..4], ["", "ladybird-render", "libc.so.6", "libc.so.6"]);
+        assert_eq!(parsed.rows[3].symbol, "__libc_start_main + 0x88");
+        assert!(parsed.rows.iter().all(|row| row.raw.is_empty()));
+    }
+
+    #[test]
+    fn frames_name_the_modules_that_a_windows_report_lists() {
+        let parsed = parse_stack_trace(include_str!("../../tests/fixtures/windows-modules-stack.txt"));
+        let modules = parsed.rows.iter().map(|row| row.module.as_str()).collect::<Vec<_>>();
+
+        assert_eq!(modules[..3], ["nvwgf2umx.dll", "KERNEL32.dll", "ntdll.dll"]);
+        assert_eq!(parsed.frame_count, 3);
+        assert!(parsed.rows.iter().all(|row| row.raw.is_empty()));
+    }
+
+    #[test]
+    fn listed_modules_do_not_change_the_signature() {
+        let text = include_str!("../../tests/fixtures/windows-modules-stack.txt");
+        let (frames, _) = text.split_once("\nModules").expect("the report lists modules");
+
+        assert_eq!(
+            parse_stack_trace(text).address_keys,
+            parse_stack_trace(frames).address_keys
+        );
+        assert_eq!(parse_stack_trace(text).address_keys.len(), 3);
+    }
+
+    #[test]
+    fn modules_are_found_after_the_last_rendered_line() {
+        let frames = (0..300)
+            .map(|number| format!("#{number} abcdef1234567890 0x{number:x}\n"))
+            .collect::<String>();
+        let parsed = parse_stack_trace(&format!("{frames}\n{MODULES_HEADER}\nabcdef1234567890 driver.so\n"));
+
+        assert!(parsed.truncated);
+        assert!(parsed.rows.iter().all(|row| row.module == "driver.so"));
+    }
+
+    #[test]
+    fn module_sections_only_hide_the_lines_they_are_made_of() {
+        let parsed = parse_stack_trace(&format!(
+            "#0 abcdef1234567890 0x1\n\n{MODULES_HEADER}\nabcdef1234567890 unavailable\nsomething else\n\n\
+             Stacks may be partial."
+        ));
+        let notes = parsed
+            .rows
+            .iter()
+            .map(|row| row.raw.as_str())
+            .filter(|raw| !raw.is_empty())
+            .collect::<Vec<_>>();
+
+        assert_eq!(parsed.rows[0].module, "");
+        assert_eq!(notes, ["something else", "Stacks may be partial."]);
+    }
+
+    #[test]
+    fn a_frame_can_name_its_module_without_a_symbol() {
+        let parsed = parse_stack_trace("#0 abcdef1234567890 0x1 at /usr/lib/liblagom-web.so.0");
+
+        assert!(parsed.rows[0].unavailable);
+        assert_eq!(parsed.rows[0].symbol, "Unavailable");
+        assert_eq!(parsed.rows[0].module, "liblagom-web.so.0");
+        assert!(parsed.address_keys.is_empty(), "stored signatures have none");
     }
 
     // Real stacks from reports, trimmed to their first lines. They are the regressions signature version 2 was made to

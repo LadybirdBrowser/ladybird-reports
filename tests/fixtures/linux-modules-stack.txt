@@ -1,0 +1,9 @@
+Native stack (binary build ID, object address):
+#0 unavailable
+#1 36bd4724941655bcf8aa0337a1d8ba7c92f3f768 0x20f0b74
+#2 6961407ef2e7877eabf5ed8c5a39aea9de7194c1 0x27780
+#3 6961407ef2e7877eabf5ed8c5a39aea9de7194c1 0x278b8 __libc_start_main + 0x88
+
+Modules (binary build ID, file name):
+36bd4724941655bcf8aa0337a1d8ba7c92f3f768 ladybird-render
+6961407ef2e7877eabf5ed8c5a39aea9de7194c1 libc.so.6

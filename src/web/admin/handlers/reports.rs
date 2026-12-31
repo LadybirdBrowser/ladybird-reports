@@ -798,17 +798,11 @@ impl StackFrameResponse {
     /// Lines of a stack that aren't frames, such as a note that it may be partial, are left out.
     fn from_row(row: StackTraceRow) -> Option<Self> {
         let present = |value: String| (!value.is_empty()).then_some(value);
-        // A row without a symbol holds what the page shows in its place, which isn't part of the report.
-        let (symbol, module) = if row.unavailable {
-            (None, None)
-        } else {
-            (present(row.symbol), present(row.module))
-        };
-
         Some(Self {
             number: row.number?,
-            symbol,
-            module,
+            // A row without a symbol holds what the page shows in its place, which isn't part of the report.
+            symbol: present(row.symbol).filter(|_| !row.unavailable),
+            module: present(row.module),
             build_id: present(row.build_id),
             address: row.address.starts_with("0x").then_some(row.address),
         })

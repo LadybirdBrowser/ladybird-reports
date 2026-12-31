@@ -17,11 +17,11 @@
                                                             <td class="stack-frame-symbol">
                                                                 <code>{{ row.symbol }}</code>
                                                                 <span class="stack-frame-mobile-meta">
-                                                                    {{ row.module }} · {{ row.address }}
+                                                                    {% if row.module.is_empty() %}—{% else %}{{ row.module }}{% endif %} · {{ row.address }}
                                                                 </span>
                                                             </td>
                                                             <td class="stack-frame-module" title="Build ID: {{ row.build_id }}">
-                                                                {{ row.module }}
+                                                                {% if row.module.is_empty() %}—{% else %}{{ row.module }}{% endif %}
                                                             </td>
                                                             <td class="stack-frame-address"><code>{{ row.address }}</code></td>
                                                         </tr>

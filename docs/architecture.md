@@ -74,8 +74,9 @@ signature is a versioned fingerprint of the report kind, the process, the signal
 numbers and line, and the first five function names in the stack. Function names are bare, so symbol formats and
 inlining do not matter, and the plumbing that ends a process (abort, panic and signal frames, event loop frames) is left
 out. A stack without symbols is told apart by its build ID and addresses, and a failure reason alone can sign a stack
-with nothing in it. Paths, URLs, and source IPs do not enter the signature. Unrecognized lines remain visible and the
-original text is always available in the report view.
+with nothing in it. Module names only label the frames in the views and do not enter the signature. Paths, URLs, and
+source IPs do not enter the signature. Unrecognized lines remain visible and the original text is always available in
+the report view.
 
 An admin background job indexes existing and new reports in bounded batches. It waits for announcements instead of
 polling. PostgreSQL notifies the `ladybird_reports_stack_index` channel when a report becomes ready and when a field
