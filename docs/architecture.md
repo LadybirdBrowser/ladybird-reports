@@ -61,8 +61,9 @@ view models rendered by Askama templates.
 Report titles are generated when reports are read, including for older reports. A crash with a source location in its
 failure reason is titled with that location, followed by the failed verification's condition when it is a short plain
 expression. Otherwise the first parsed stack frame supplies a shortened function name when possible; otherwise the title
-uses report type and available process, platform, and signal name, or the version when there is no process or platform.
-The original stack text is unchanged. The same generated title is suggested when creating a GitHub issue.
+uses report type, the module of the first frame without a symbol, and available process, platform, and signal name, or
+the version when there is no process or platform. The original stack text is unchanged. The same generated title is
+suggested when creating a GitHub issue.
 
 ## Stack signatures
 

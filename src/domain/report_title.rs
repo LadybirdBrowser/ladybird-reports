@@ -1,7 +1,8 @@
 use super::{ReportKind, parse_stack_trace};
 
 const MAX_TITLE_CHARACTERS: usize = 120;
-pub const REPORT_TITLE_STACK_CHARACTERS: usize = 8192;
+/// Room for the 128 frames that a client sends at most, and the modules after them, when no frame has a symbol.
+pub const REPORT_TITLE_STACK_CHARACTERS: usize = 16 * 1024;
 
 /// Where a title is shown. A report is titled in the lists of this service and above its page; an issue proposed for
 /// GitHub gets the shorter name of its kind, so that every title starts with `Crash:` or `Web compat:`.
@@ -51,6 +52,7 @@ pub fn generate_report_title(input: ReportTitleInput<'_>) -> String {
         return format!("{kind}: {url}");
     }
 
+    let mut module = None;
     if let Some(stack) = input.stack_trace {
         let excerpt = stack.chars().take(REPORT_TITLE_STACK_CHARACTERS).collect::<String>();
         let parsed = parse_stack_trace(&excerpt);
@@ -62,6 +64,15 @@ pub fn generate_report_title(input: ReportTitleInput<'_>) -> String {
         {
             return format!("{kind}: {name}");
         }
+
+        // The process is named anyway, so its executable says nothing new. Linux marks a replaced one as deleted.
+        module = parsed
+            .rows
+            .iter()
+            .find(|row| row.unavailable && !row.module.is_empty())
+            .filter(|row| input.process.map(executable_name) != Some(executable_name(&row.module)))
+            .and_then(|row| safe_context(&row.module, 40))
+            .map(|module| format!("in {module}"));
     }
 
     let context = [input.process, input.platform]
@@ -76,6 +87,8 @@ pub fn generate_report_title(input: ReportTitleInput<'_>) -> String {
     } else {
         context
     };
+
+    let context = module.into_iter().chain(context).collect::<Vec<_>>();
 
     match input.style {
         TitleStyle::Report => format!("{kind} report · {}", context.join(" · ")),
@@ -287,6 +300,10 @@ fn signal_name(signal: &str) -> Option<String> {
     let name = signal.trim().split(['(', ' ']).next()?;
 
     safe_context(name, 40)
+}
+
+fn executable_name(file_name: &str) -> &str {
+    file_name.trim_end_matches(" (deleted)").trim_end_matches(".exe")
 }
 
 fn safe_context(value: &str, maximum_characters: usize) -> Option<String> {
@@ -529,6 +546,36 @@ mod tests {
             platform: Some("macOS"),
             signal,
         })
+    }
+
+    #[test]
+    fn title_names_the_module_of_a_stack_without_symbols() {
+        let stack = "#0 abcdef1234567890 0x1\n\nModules (binary build ID, file name):\nabcdef1234567890 ";
+
+        assert_eq!(
+            title_with_signal(Some("SIGSEGV"), Some(&format!("{stack}driver.so"))),
+            "Crash report · in driver.so · WebContent · macOS · SIGSEGV"
+        );
+        for executable in ["WebContent", "WebContent (deleted)", "WebContent.exe"] {
+            assert_eq!(
+                title_with_signal(Some("SIGSEGV"), Some(&format!("{stack}{executable}"))),
+                "Crash report · WebContent · macOS · SIGSEGV"
+            );
+        }
+    }
+
+    #[test]
+    fn title_names_the_module_of_the_longest_stack() {
+        let build = "3a03ed2b8ce032fa99c3ca574ad081ad00000001";
+        let frames = (0..128)
+            .map(|number| format!("#{number} {build} 0x7fffffffffff\n"))
+            .collect::<String>();
+        let modules = (0..64)
+            .map(|number| format!("{number:040x} a-library-with-a-long-name-{number}.dll\n"))
+            .collect::<String>();
+        let stack = format!("{frames}\nModules (binary build ID, file name):\n{modules}{build} driver.dll");
+
+        assert!(title_with_signal(None, Some(&stack)).contains("in driver.dll"));
     }
 
     #[test]
