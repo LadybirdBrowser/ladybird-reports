@@ -1,0 +1,14 @@
+Native stack (binary build ID, object address):
+#0 69d804ae7cb24c41a565ee6a774178b200000001 0x7e94cf
+#1 e9bf2359b8218844d1ec8b82c7e45c6d00000001 0x1259c
+#2 9ae10b2525ee40a925b62fc4a181d6d100000001 0x5af77
+
+Modules (binary build ID, file name):
+69d804ae7cb24c41a565ee6a774178b200000001 nvwgf2umx.dll
+e9bf2359b8218844d1ec8b82c7e45c6d00000001 KERNEL32.dll
+9ae10b2525ee40a925b62fc4a181d6d100000001 ntdll.dll
+
+Symbol server keys (binary build ID, binary timestamp and size, PDB name):
+69d804ae7cb24c41a565ee6a774178b200000001 6A6017B355a5000 nvwgf2umx.pdb
+e9bf2359b8218844d1ec8b82c7e45c6d00000001 E4CACA22c4000 kernel32.pdb
+9ae10b2525ee40a925b62fc4a181d6d100000001 AC55DAA3218000 ntdll.pdb

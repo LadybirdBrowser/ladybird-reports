@@ -41,7 +41,7 @@ The initial client uses these conventional diagnostic fields:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `stack` | `stack_trace` | Client-symbolicated native stack trace, one frame per line. Legacy clients may keep using `multiline`. |
+| `stack` | `stack_trace` | Client-symbolicated native stack trace, one frame per line, optionally followed by the sections below. Legacy clients may keep using `multiline`. |
 | `failure_reason` | `text` | Sanitized verification failure, assertion, or panic message, including a repository-relative source location when available. |
 | `signal` | `text` | Terminating signal name or equivalent exception name, such as `SIGSEGV`. |
 | `signal_number` | `number` | Numeric termination signal, such as `11`. Omitted when unavailable. |
@@ -57,6 +57,12 @@ The initial client uses these conventional diagnostic fields:
 | `platform_features` | `platform_features` | What Ladybird decided about its platform features: one object per feature, with `id`, `process`, `dependency`, `state`, `forced`, `reason`, `rule`, and `blocked_by` as they apply. A crash report sends an empty array for a process without features. |
 | `gpu_device` | `text` | The GPU's name followed by its PCI vendor and device IDs, such as `NVIDIA GeForce RTX 3090 (10de:2204)`. |
 | `gpu_driver` | `text` | The GPU driver's name and version. |
+
+After an empty line, a stack trace can name the binaries in it in a section headed
+`Modules (binary build ID, file name):`, with the build ID of a binary, as in its frames, and its file name on each
+line. The views use it for the module of frames whose own line has none. Windows clients add a section headed
+`Symbol server keys (binary build ID, binary timestamp and size, PDB name):`, for finding the binaries on symbol
+servers. Neither section is shown as part of the frame table, and both remain in the original text.
 
 The registry can grow independently of the protocol. A newer client may submit other valid keys, which remain visible as
 unknown fields until maintainers add a definition. The `build` envelope member remains for protocol compatibility.
